@@ -23,12 +23,24 @@ const VACIO = {
   imagenes: [],
 };
 
+// Código automático con el mismo formato del inventario: BR- + 5 letras/números (sin I ni O para no confundir)
+function generarSku() {
+  const letras = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const azar = crypto.getRandomValues(new Uint32Array(5));
+  return "BR-" + Array.from(azar, (n) => letras[n % letras.length]).join("");
+}
+
 // Formulario para crear (sin productoId) o editar (con productoId) un producto
 export default function FormularioProducto({ productoId }) {
   const router = useRouter();
   const esEdicion = Boolean(productoId);
 
   const [datos, setDatos] = useState(VACIO);
+
+  // Producto nuevo: el código se crea solo
+  useEffect(() => {
+    if (!esEdicion) setDatos((d) => (d.sku ? d : { ...d, sku: generarSku() }));
+  }, [esEdicion]);
   const [stock, setStock] = useState(Object.fromEntries(TALLAS.map((t) => [t, 0])));
   const [categorias, setCategorias] = useState([]);
   const [fotosQuitadas, setFotosQuitadas] = useState([]);
@@ -167,6 +179,13 @@ export default function FormularioProducto({ productoId }) {
         ? supabase.from("productos").update(fila).eq("id", productoId).select("id").single()
         : supabase.from("productos").insert(fila).select("id").single();
     let respuesta = await enviar({ ...registro, ...conMarca });
+    // Si por casualidad el código ya existe, se crea otro y se intenta de nuevo
+    if (!esEdicion && respuesta.error && /duplicate|unique|sku/i.test(respuesta.error.message || "")) {
+      registro.sku = generarSku();
+      registro.slug = slugProducto(`${datos.nombre} ${datos.opcion}`, registro.sku);
+      setDatos((d) => ({ ...d, sku: registro.sku }));
+      respuesta = await enviar({ ...registro, ...conMarca });
+    }
     // Si aún no se ejecutó fase7.sql (marca) o fase5.sql
     if (respuesta.error && /marca/.test(respuesta.error.message || "")) respuesta = await enviar({ ...registro, ...extra });
     if (respuesta.error && /nombre_interno|grupo|opcion/.test(respuesta.error.message || "")) respuesta = await enviar(registro);
@@ -245,8 +264,8 @@ export default function FormularioProducto({ productoId }) {
             <option value="Casual">Casual</option>
           </select>
         </Campo>
-        <Campo etiqueta="Código (SKU) *" ayuda="Único por producto. Se usa para importar el CSV.">
-          <input className="campo" value={datos.sku} onChange={(e) => cambiar("sku", e.target.value)} placeholder="BB-CAM-001" required />
+        <Campo etiqueta="Código" ayuda="Se crea solo. No hace falta tocarlo.">
+          <input className="campo bg-hueso/60 text-marino/70" value={datos.sku} readOnly tabIndex={-1} />
         </Campo>
         <Campo etiqueta="Precio (USD) *">
           <input className="campo" inputMode="decimal" value={datos.precio} onChange={(e) => cambiar("precio", e.target.value)} placeholder="34,90" required />
@@ -382,7 +401,6 @@ export default function FormularioProducto({ productoId }) {
             <input type="file" accept="image/*" multiple className="hidden" onChange={agregarFotos} />
           </label>
         </div>
-        {!datos.sku && <p className="mt-2 text-xs text-marino/50">Consejo: escribe primero el código para ordenar las fotos en carpetas.</p>}
       </section>
 
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
