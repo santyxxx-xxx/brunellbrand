@@ -311,20 +311,47 @@ export default function FormularioProducto({ productoId }) {
 
       <section className="rounded-xl bg-white p-5">
         <h2 className="etiqueta mb-3">Stock por talla</h2>
-        <div className="grid grid-cols-3 gap-3 sm:max-w-md">
-          {TALLAS.map((t) => (
-            <label key={t} className="text-center">
-              <span className="mb-1 block text-sm font-semibold">{t}</span>
-              <input
-                type="number"
-                min="0"
-                inputMode="numeric"
-                className="campo text-center"
-                value={stock[t]}
-                onChange={(e) => setStock((s) => ({ ...s, [t]: e.target.value }))}
-              />
-            </label>
-          ))}
+        <div className="space-y-2 sm:max-w-sm">
+          {TALLAS.map((t) => {
+            const valor = Math.max(0, parseInt(stock[t], 10) || 0);
+            const cambiarStock = (n) => setStock((s) => ({ ...s, [t]: Math.max(0, n) }));
+            return (
+              <div key={t} className="flex items-center gap-3">
+                <span className="w-8 text-sm font-semibold">{t}</span>
+                <div className="flex flex-1 items-center overflow-hidden rounded-xl border border-marino/20 bg-white">
+                  <button
+                    type="button"
+                    onClick={() => cambiarStock(valor - 1)}
+                    disabled={valor === 0}
+                    className="h-12 w-14 shrink-0 text-2xl font-semibold text-marino disabled:opacity-25"
+                    aria-label={`Quitar uno en talla ${t}`}
+                  >
+                    −
+                  </button>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    className="h-12 w-full min-w-0 border-x border-marino/10 text-center text-lg font-semibold outline-none"
+                    value={stock[t]}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => setStock((s) => ({ ...s, [t]: e.target.value.replace(/\D/g, "") }))}
+                    onBlur={() => cambiarStock(valor)}
+                    aria-label={`Stock talla ${t}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => cambiarStock(valor + 1)}
+                    className="h-12 w-14 shrink-0 text-2xl font-semibold text-marino"
+                    aria-label={`Agregar uno en talla ${t}`}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          <p className="pt-1 text-[11px] text-marino/50">Usa − y + para ir de uno en uno, o toca el número para escribirlo.</p>
         </div>
       </section>
 
