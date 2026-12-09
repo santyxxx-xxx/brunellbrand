@@ -5,6 +5,7 @@ import Link from "next/link";
 import { obtenerClienteNavegador } from "@/lib/supabase/cliente";
 import { borrarFotos, consultarConFase5, refrescarTienda } from "@/lib/admin";
 import { formatearPrecio, nombreInterno, nombreWeb, ordenarTallas, stockTotal } from "@/lib/utilidades";
+import { useRol } from "@/components/admin/PanelAdmin";
 
 const normalizar = (t) =>
   String(t || "")
@@ -14,6 +15,8 @@ const normalizar = (t) =>
 
 // Productos en cuadrícula por categorías (igual que en Vender). En el panel se ve el nombre interno.
 export default function ListaProductos() {
+  // El vendedor solo mira: sin crear, editar ni borrar
+  const soloLectura = useRol().rol === "vendedor";
   const [productos, setProductos] = useState([]);
   const [categorias, setCategorias] = useState([]);
   const [cargando, setCargando] = useState(true);
@@ -113,7 +116,7 @@ export default function ListaProductos() {
             {productos.length} productos · {unidades} prendas en stock
           </p>
         </div>
-        <Link href="/admin/productos/nuevo" className="btn-ocre">+ Nuevo producto</Link>
+        {!soloLectura && <Link href="/admin/productos/nuevo" className="btn-ocre">+ Nuevo producto</Link>}
       </div>
 
       <div className="sticky top-[6.5rem] z-10 -mx-4 mt-4 space-y-2.5 bg-hueso/95 px-4 pb-3 pt-1 backdrop-blur">
@@ -169,9 +172,10 @@ export default function ListaProductos() {
             const tallas = ordenarTallas(p.tallas || []);
             const total = stockTotal(tallas);
             const oculta = ocultaEnWeb(p);
+            const Envoltura = soloLectura ? "div" : Link;
             return (
               <li key={p.id} className="flex flex-col overflow-hidden rounded-xl bg-white">
-                <Link href={`/admin/productos/${p.id}`} className="block flex-1">
+                <Envoltura {...(soloLectura ? {} : { href: `/admin/productos/${p.id}` })} className="block flex-1">
                   <div className="relative aspect-[3/4] bg-hueso-oscuro">
                     {p.imagenes?.[0] ? (
                       <img src={p.imagenes[0]} alt="" loading="lazy" className="h-full w-full object-cover" />
@@ -203,15 +207,17 @@ export default function ListaProductos() {
                       ))}
                     </p>
                   </div>
-                </Link>
-                <div className="flex border-t border-marino/10 text-[10px] sm:text-xs">
-                  <Link href={`/admin/productos/${p.id}`} className="flex-1 py-1.5 text-center hover:bg-hueso">
-                    Editar
-                  </Link>
-                  <button type="button" onClick={() => eliminar(p)} className="flex-1 border-l border-marino/10 py-1.5 text-red-700 hover:bg-red-50">
-                    Borrar
-                  </button>
-                </div>
+                </Envoltura>
+                {!soloLectura && (
+                  <div className="flex border-t border-marino/10 text-[10px] sm:text-xs">
+                    <Link href={`/admin/productos/${p.id}`} className="flex-1 py-1.5 text-center hover:bg-hueso">
+                      Editar
+                    </Link>
+                    <button type="button" onClick={() => eliminar(p)} className="flex-1 border-l border-marino/10 py-1.5 text-red-700 hover:bg-red-50">
+                      Borrar
+                    </button>
+                  </div>
+                )}
               </li>
             );
           })}

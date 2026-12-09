@@ -96,6 +96,7 @@ export default function Balance() {
   const [rango, setRango] = useState(() => rangoPreset("mes"));
   const [datos, setDatos] = useState(null);
   const [comparar, setComparar] = useState(null);
+  const [categoriasRent, setCategoriasRent] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
 
@@ -110,7 +111,9 @@ export default function Balance() {
       pedir(rango),
       anterior ? pedir(anterior) : null,
       anioAntes && preset !== "anio" ? pedir(anioAntes) : null,
-    ]).then(([principal, previo, haceUnAnio]) => {
+      supabase.rpc("rentabilidad_categorias", { p_desde: rango.desde, p_hasta: rango.hasta }),
+    ]).then(([principal, previo, haceUnAnio, rent]) => {
+      setCategoriasRent(rent?.data || []);
       if (!vigente) return;
       if (principal.error) setError(principal.error.message);
       else {
@@ -138,7 +141,8 @@ export default function Balance() {
 
   const r = datos.resumen;
   const comp = datos.comparacion;
-  const nombrePeriodo = PRESETS.find((p) => p.clave === preset)?.texto || "Período elegido";
+  const nombrePeriodo =
+    PRESETS.find((p) => p.clave === preset)?.texto || `${fechaTexto(datos.desde)} – ${fechaTexto(datos.hasta)}`;
   const esMes = preset === "mes" || preset === "mes_pasado";
   const variosMeses = (datos.mensual || []).length > 1;
   const prendasPeriodo = n(datos.empresa?.prendas);
@@ -148,7 +152,7 @@ export default function Balance() {
       <div>
         <h1 className="font-serif text-3xl">Balance · {nombrePeriodo}</h1>
         <p className="text-sm text-marino/60">
-          Todo lo de esta página es del {fechaTexto(datos.desde)} al {fechaTexto(datos.hasta)}, salvo “Inventario hoy”.
+          {fechaTexto(datos.desde)} – {fechaTexto(datos.hasta)}
         </p>
       </div>
 
@@ -166,26 +170,36 @@ export default function Balance() {
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2 text-xs">
-          <input
-            type="date"
-            className="campo w-auto py-1.5 text-xs"
-            value={rango.desde || datos.desde}
-            onChange={(e) => {
-              setPreset("");
-              setRango((x) => ({ ...x, desde: e.target.value || null }));
-            }}
-          />
-          <span>a</span>
-          <input
-            type="date"
-            className="campo w-auto py-1.5 text-xs"
-            value={rango.hasta || datos.hasta}
-            onChange={(e) => {
-              setPreset("");
-              setRango((x) => ({ ...x, hasta: e.target.value || null }));
-            }}
-          />
+        <div className={`flex flex-wrap items-center gap-2 rounded-xl p-2 text-xs ${preset === "" ? "bg-marino/10" : ""}`}>
+          <span className="font-semibold">Rango:</span>
+          <label className="flex items-center gap-1">
+            Desde
+            <input
+              type="date"
+              className="campo w-auto py-1.5 text-xs"
+              value={rango.desde || datos.desde}
+              max={rango.hasta || datos.hasta}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                setPreset("");
+                setRango((x) => ({ desde: e.target.value, hasta: x.hasta || datos.hasta }));
+              }}
+            />
+          </label>
+          <label className="flex items-center gap-1">
+            Hasta
+            <input
+              type="date"
+              className="campo w-auto py-1.5 text-xs"
+              value={rango.hasta || datos.hasta}
+              min={rango.desde || datos.desde}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                setPreset("");
+                setRango((x) => ({ desde: x.desde || datos.desde, hasta: e.target.value }));
+              }}
+            />
+          </label>
         </div>
       </div>
 
@@ -193,14 +207,14 @@ export default function Balance() {
       <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Indicador titulo="Ventas" valor={formatearPrecio(r.ventas)} detalle={`${r.n} ${r.n === 1 ? "venta" : "ventas"}`} />
-          <Indicador titulo="Utilidad (valor − costo)" valor={formatearPrecio(r.utilidad)} />
+          <Indicador titulo="Utilidad" valor={formatearPrecio(r.utilidad)} />
           <Indicador titulo="Margen" valor={margen(r.utilidad, r.ventas_con_costo) === null ? "—" : `${margen(r.utilidad, r.ventas_con_costo).toFixed(1)}%`} />
           <Indicador titulo="Ticket promedio" valor={formatearPrecio(r.ticket)} />
           <Indicador titulo="Prendas vendidas" valor={prendasPeriodo.toLocaleString("es-EC")} />
-          <Indicador titulo="Compras de mercadería" valor={formatearPrecio(datos.gastos.compras_mercaderia)} detalle="en el período" />
+          <Indicador titulo="Compras de mercadería" valor={formatearPrecio(datos.gastos.compras_mercaderia)} />
         </div>
         {datos.inventario && (
-          <InventarioHoy inventario={datos.inventario} reponer={datos.reponer_pronto || []} plata={datos.plata_quieta} />
+          <InventarioHoy inventario={datos.inventario} reponer={datos.reponer_pronto || []} />
         )}
       </div>
 
@@ -238,6 +252,13 @@ export default function Balance() {
         </Tarjeta>
       )}
 
+      {/* Rentabilidad por categoría */}
+      {categoriasRent.length > 0 && (
+        <Tarjeta titulo="Rentabilidad por categoría">
+          <RentabilidadCategorias filas={categoriasRent} />
+        </Tarjeta>
+      )}
+
       {/* Por año */}
       {(preset === "todo" || preset === "anio") && datos.anual?.length > 0 && (
         <Tarjeta titulo="Año por año">
@@ -247,14 +268,14 @@ export default function Balance() {
 
       {/* Ganancia de cada uno */}
       {datos.ganancias && (
-        <Tarjeta titulo="Ganancia de cada vendedor">
+        <Tarjeta titulo="Ganancia por vendedor">
           <GananciasVendedor ganancias={datos.ganancias} mensual={datos.ganancias_mensual} aporte={datos.aporte_por_prenda} />
         </Tarjeta>
       )}
 
       {/* Empresa */}
       {datos.empresa && (
-        <Tarjeta titulo="La empresa">
+        <Tarjeta titulo="Brunel">
           <Empresa
             empresa={datos.empresa}
             mensual={datos.empresa_mensual}
@@ -269,7 +290,7 @@ export default function Balance() {
       )}
 
       {/* Día a día */}
-      <Tarjeta titulo="Ventas y utilidad día a día">
+      <Tarjeta titulo="Ventas y utilidad diarias">
         <LineaDiaria
           diario={datos.diario}
           desde={datos.primera_venta && datos.primera_venta > datos.desde ? datos.primera_venta : datos.desde}
@@ -279,7 +300,7 @@ export default function Balance() {
 
       {/* Mes a mes (solo si el período tiene más de un mes) */}
       {variosMeses && (
-        <Tarjeta titulo="Ventas y utilidad mes a mes">
+        <Tarjeta titulo="Ventas y utilidad mensuales">
           <BarrasMensuales meses={datos.mensual} />
         </Tarjeta>
       )}
@@ -291,12 +312,6 @@ export default function Balance() {
         </Tarjeta>
         <Tarjeta titulo="Por método de pago">
           <Barras filas={datos.por_metodo} />
-        </Tarjeta>
-        <Tarjeta titulo="Pagado vs. por cobrar">
-          <Barras filas={datos.por_estado} />
-          {!datos.por_estado.some((e) => e.nombre === "por_cobrar") && (
-            <p className="mt-2 text-xs text-marino/50">No hay ventas por cobrar en este periodo.</p>
-          )}
         </Tarjeta>
         <Tarjeta titulo="Por canal">
           <Barras filas={datos.por_canal} />
@@ -336,30 +351,12 @@ export default function Balance() {
       </Tarjeta>
 
       {variosMeses && (
-        <Tarjeta titulo="Más vendidas mes a mes (unidades)">
+        <Tarjeta titulo="Prendas más vendidas por mes (unidades)">
           <PrendasMensual filas={datos.prendas_mensual} />
         </Tarjeta>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Tarjeta titulo="Casi no se movieron">
-          {datos.poco_movimiento.length === 0 ? (
-            <Vacio texto="Todas las prendas visibles se vendieron más de una vez." />
-          ) : (
-            <ul className="divide-y divide-marino/10 text-sm">
-              {datos.poco_movimiento.map((p) => (
-                <li key={p.sku} className="flex justify-between gap-3 py-2">
-                  <span className="min-w-0 truncate">{p.nombre}</span>
-                  <span className="shrink-0 text-xs text-marino/60">
-                    {p.unidades} vendidas · {p.stock} en stock
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="mt-2 text-[11px] text-marino/50">Productos visibles del catálogo con 0 o 1 unidad vendida en el periodo.</p>
-        </Tarjeta>
-
+      <div>
         <Tarjeta titulo="Compras de mercadería">
           <ComprasMensuales compras={datos.gastos.compras_mensual} />
           <div className="mt-4 grid grid-cols-2 gap-3 text-xs text-marino/70">
@@ -387,7 +384,7 @@ function Tarjeta({ titulo, accion, children }) {
 }
 
 // Lo que hay hoy en la tienda (no depende del período elegido)
-function InventarioHoy({ inventario, reponer, plata }) {
+function InventarioHoy({ inventario, reponer }) {
   const [abierto, setAbierto] = useState(false);
   const urgentes = reponer.filter((p) => p.stock === 0 || p.dias <= 15).length;
   return (
@@ -395,27 +392,21 @@ function InventarioHoy({ inventario, reponer, plata }) {
       <p className="etiqueta text-ocre">Inventario hoy</p>
       <p className="mt-2 font-serif text-3xl">{formatearPrecio(inventario.a_costo)}</p>
       <p className="text-[11px] text-hueso/70">
-        {n(inventario.prendas).toLocaleString("es-EC")} prendas a costo · reponerlas hoy {formatearPrecio(inventario.a_reposicion)}
+        {n(inventario.prendas).toLocaleString("es-EC")} prendas · valor de reposición {formatearPrecio(inventario.a_reposicion)}
       </p>
-      <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-        <button type="button" onClick={() => setAbierto((a) => !a)} className="rounded-xl bg-white/10 p-2.5 text-left">
-          <span className="block text-hueso/70">Reponer pronto</span>
+      <div className="mt-3 text-xs">
+        <button type="button" onClick={() => setAbierto((a) => !a)} className="w-full rounded-xl bg-white/10 p-2.5 text-left">
+          <span className="block text-hueso/70">Por reponer</span>
           <strong className="text-base">{reponer.length}</strong>
           {urgentes > 0 && <span className="ml-1 text-ocre">· {urgentes} urgentes</span>}
         </button>
-        {plata && (
-          <button type="button" onClick={() => setAbierto((a) => !a)} className="rounded-xl bg-white/10 p-2.5 text-left">
-            <span className="block text-hueso/70">Plata quieta</span>
-            <strong className="text-base">{formatearPrecio(plata.total)}</strong>
-          </button>
-        )}
       </div>
       {abierto && (
         <div className="mt-3 space-y-3 rounded-xl bg-white p-3 text-marino">
           <div>
-            <p className="text-xs font-semibold">Reponer pronto</p>
+            <p className="text-xs font-semibold">Por reponer</p>
             {reponer.length === 0 ? (
-              <p className="text-xs text-marino/60">Nada urgente.</p>
+              <p className="text-xs text-marino/60">No hay reposiciones urgentes.</p>
             ) : (
               <ul className="divide-y divide-marino/10 text-xs">
                 {reponer.map((p, i) => (
@@ -429,24 +420,63 @@ function InventarioHoy({ inventario, reponer, plata }) {
               </ul>
             )}
           </div>
-          {plata && (
-            <div>
-              <p className="text-xs font-semibold">Plata quieta</p>
-              <p className="text-[11px] text-marino/60">A costo, en {plata.productos} productos con stock que no se vendieron en el período.</p>
-              <ul className="divide-y divide-marino/10 text-xs">
-                {plata.top.map((p, i) => (
-                  <li key={i} className="flex justify-between gap-2 py-1.5">
-                    <span className="truncate">{p.nombre}</span>
-                    <span className="shrink-0 text-marino/60">{p.stock} u. · {formatearPrecio(p.valor)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <Link href="/admin/reponer" className="block text-center text-xs underline underline-offset-4">Ver todo en Por reponer</Link>
+          <Link href="/admin/reponer" className="block text-center text-xs underline underline-offset-4">Ver detalle</Link>
         </div>
       )}
     </div>
+  );
+}
+
+// Rentabilidad por categoría: costo de lo vendido frente a lo que generó
+function RentabilidadCategorias({ filas }) {
+  const max = Math.max(1, ...filas.map((f) => n(f.ventas)));
+  const total = filas.reduce(
+    (t, f) => ({
+      unidades: t.unidades + n(f.unidades),
+      ventas: t.ventas + n(f.ventas),
+      costo: t.costo + n(f.costo),
+      utilidad: t.utilidad + n(f.utilidad),
+      inventario: t.inventario + n(f.inventario_costo),
+    }),
+    { unidades: 0, ventas: 0, costo: 0, utilidad: 0, inventario: 0 }
+  );
+  const retorno = (u, c) => (n(c) > 0 ? `${((n(u) / n(c)) * 100).toFixed(0)}%` : "—");
+  return (
+    <>
+      <div className="space-y-3">
+        {filas.map((f) => (
+          <div key={f.categoria}>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+              <span className="font-semibold">{f.categoria}</span>
+              <span>
+                <strong>{formatearPrecio(f.ventas)}</strong>
+                <span className="ml-2 text-xs text-marino/60">{n(f.unidades)} prendas</span>
+              </span>
+            </div>
+            <div className="mt-1 flex h-2.5 overflow-hidden rounded-full bg-hueso">
+              <div style={{ width: `${(n(f.costo) / max) * 100}%`, background: C_VENTAS, opacity: 0.45 }} title="Costo" />
+              <div style={{ width: `${(Math.max(0, n(f.utilidad)) / max) * 100}%`, background: C_UTILIDAD }} title="Utilidad" />
+            </div>
+            <p className="mt-1 text-[11px] text-marino/70">
+              Costo {formatearPrecio(f.costo)} · Utilidad {utilidadTexto(f.utilidad)} · Margen{" "}
+              {margen(f.utilidad, f.ventas_con_costo) === null ? "—" : `${margen(f.utilidad, f.ventas_con_costo).toFixed(0)}%`} · Retorno{" "}
+              {retorno(f.utilidad, f.costo)}
+              {n(f.inventario_costo) > 0 && ` · Inventario ${formatearPrecio(f.inventario_costo)} (${n(f.inventario_prendas)} prendas)`}
+            </p>
+          </div>
+        ))}
+      </div>
+      <Leyenda items={[{ texto: "Costo", color: C_VENTAS }, { texto: "Utilidad", color: C_UTILIDAD }]} />
+      <div className="mt-3 grid grid-cols-2 gap-2 border-t border-marino/10 pt-3 text-xs sm:grid-cols-4">
+        <p>Ventas: <strong>{formatearPrecio(total.ventas)}</strong></p>
+        <p>Costo: <strong>{formatearPrecio(total.costo)}</strong></p>
+        <p>Utilidad: <strong>{formatearPrecio(total.utilidad)}</strong></p>
+        <p>Retorno: <strong>{retorno(total.utilidad, total.costo)}</strong></p>
+      </div>
+      <p className="mt-2 text-[11px] text-marino/50">
+        Retorno = utilidad ÷ costo de lo vendido. En ventas antiguas con varias prendas, el valor se reparte según el precio de cada una.
+      </p>
+    </>
   );
 }
 
@@ -860,7 +890,7 @@ function GananciasVendedor({ ganancias, mensual, aporte }) {
           <div key={g.nombre} className="rounded-xl bg-hueso p-4">
             <p className="text-xs font-semibold">{NOMBRES[g.nombre] || g.nombre}</p>
             <p className="mt-1 font-serif text-3xl">{formatearPrecio(g.ganancia)}</p>
-            <p className="text-[11px] text-marino/60">ganancia en el periodo</p>
+
             <div className="mt-3 space-y-0.5 text-xs">
               <div className="flex justify-between"><span>Ventas ({g.n})</span><span>{formatearPrecio(g.ventas)}</span></div>
               <div className="flex justify-between"><span>− Costo de las prendas</span><span>{formatearPrecio(g.costo)}</span></div>
@@ -898,7 +928,7 @@ function GananciasVendedor({ ganancias, mensual, aporte }) {
         </div>
       )}
       <p className="mt-3 text-[11px] text-marino/50">
-        Ganancia = lo que pagó el cliente (sin envío) − costo de las prendas − aporte de {formatearPrecio(aporte)} por prenda a la empresa.
+        Ganancia = venta (sin envío) − costo de las prendas − aporte a Brunel de {formatearPrecio(aporte)} por prenda.
       </p>
     </>
   );
@@ -914,19 +944,19 @@ function Empresa({ empresa, mensual, aporte, onGuardarAporte }) {
     <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <div className="rounded-xl bg-hueso p-3">
-          <p className="text-xs text-marino/60">Recibió de las ventas</p>
+          <p className="text-xs text-marino/60">Ingresos para Brunel</p>
           <p className="font-serif text-2xl">{formatearPrecio(recibido)}</p>
-          <p className="text-[11px] text-marino/50">costo {formatearPrecio(empresa.costo_devuelto)} + aportes {formatearPrecio(empresa.aportes)}</p>
+          <p className="text-[11px] text-marino/50">Costo {formatearPrecio(empresa.costo_devuelto)} + aportes {formatearPrecio(empresa.aportes)}</p>
         </div>
         <div className="rounded-xl bg-hueso p-3">
-          <p className="text-xs text-marino/60">Cuesta reponer lo vendido</p>
+          <p className="text-xs text-marino/60">Costo de reposición</p>
           <p className="font-serif text-2xl">{formatearPrecio(empresa.reposicion)}</p>
-          <p className="text-[11px] text-marino/50">{empresa.prendas} prendas a costo de reposición</p>
+          <p className="text-[11px] text-marino/50">{empresa.prendas} prendas vendidas</p>
         </div>
         <div className="rounded-xl bg-hueso p-3">
-          <p className="text-xs text-marino/60">Resultado de la empresa</p>
+          <p className="text-xs text-marino/60">Resultado</p>
           <p className={`font-serif text-2xl ${saldo < 0 ? "text-red-700" : "text-green-700"}`}>{formatearPrecio(saldo)}</p>
-          <p className="text-[11px] text-marino/50">{saldo >= 0 ? "gana: el inventario puede crecer" : "pierde: reponer cuesta más de lo que entra"}</p>
+          <p className="text-[11px] text-marino/50">{saldo >= 0 ? "Superávit" : "Déficit"}</p>
         </div>
       </div>
 
@@ -934,7 +964,7 @@ function Empresa({ empresa, mensual, aporte, onGuardarAporte }) {
         <div className="-mx-5 mt-4 overflow-x-auto px-5">
           <table className="w-full min-w-[460px] text-right text-xs">
             <thead className="text-marino/50">
-              <tr><th className="py-1 text-left font-normal">Mes</th><th className="font-normal">Costo devuelto</th><th className="font-normal">Aportes</th><th className="font-normal">Compras</th><th className="font-normal">Resultado</th></tr>
+              <tr><th className="py-1 text-left font-normal">Mes</th><th className="font-normal">Costo recuperado</th><th className="font-normal">Aportes</th><th className="font-normal">Compras</th><th className="font-normal">Resultado</th></tr>
             </thead>
             <tbody>
               {[...mensual].reverse().map((m) => (
@@ -952,8 +982,7 @@ function Empresa({ empresa, mensual, aporte, onGuardarAporte }) {
       )}
 
       <p className="mt-3 text-[11px] leading-relaxed text-marino/50">
-        Resultado = costo devuelto + aportes − lo que cuesta hoy reponer esas prendas. Los aportes son lo que hace crecer el inventario.
-        “Compras” son las compras de mercadería registradas en Treinta.
+        Resultado = costo recuperado + aportes − costo de reposición de las prendas vendidas.
       </p>
 
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">

@@ -1,12 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { obtenerClienteNavegador } from "@/lib/supabase/cliente";
 import Logo from "@/components/marca/Logo";
 
-// soloAdmin: no se muestra al rol "vendedor"
+// El rol "vendedor" solo ve Vender y Productos (sin editar)
+const RUTAS_VENDEDOR = ["/admin/vender", "/admin"];
+
+// Rol de quien usa el panel, para que cada página muestre solo lo que le toca
+const ContextoRol = createContext({ rol: "admin", nombre: "" });
+export function useRol() {
+  return useContext(ContextoRol);
+}
+
 const MENU = [
   { href: "/admin/vender", texto: "＋ Vender", destacado: true },
   { href: "/admin/dashboard", texto: "Dashboard", soloAdmin: true },
@@ -51,7 +59,14 @@ export default function PanelAdmin({ children }) {
     window.location.href = "/admin/login";
   }
 
-  if (estado === "verificando") {
+  const esVendedor = perfil.rol === "vendedor";
+
+  // El vendedor que entra a otra sección vuelve a Vender
+  useEffect(() => {
+    if (estado === "admin" && esVendedor && !RUTAS_VENDEDOR.includes(ruta)) window.location.replace("/admin/vender");
+  }, [estado, esVendedor, ruta]);
+
+  if (estado === "verificando" || (esVendedor && !RUTAS_VENDEDOR.includes(ruta))) {
     return <div className="flex min-h-screen items-center justify-center text-sm text-marino/60">Cargando panel...</div>;
   }
 
@@ -83,7 +98,7 @@ export default function PanelAdmin({ children }) {
           </div>
         </div>
         <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-2 pb-2">
-          {MENU.filter((m) => !(m.soloAdmin && perfil.rol === "vendedor")).map((m) => (
+          {MENU.filter((m) => !esVendedor || RUTAS_VENDEDOR.includes(m.href)).map((m) => (
             <Link
               key={m.href}
               href={m.href}
@@ -100,7 +115,9 @@ export default function PanelAdmin({ children }) {
           ))}
         </nav>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-8">{children}</main>
+      <main className="mx-auto max-w-6xl px-4 py-8">
+        <ContextoRol.Provider value={perfil}>{children}</ContextoRol.Provider>
+      </main>
     </div>
   );
 }

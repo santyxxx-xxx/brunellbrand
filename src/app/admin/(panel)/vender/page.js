@@ -337,7 +337,7 @@ export default function NuevaVenta() {
       )}
 
       {/* Hoja: elegir talla, cantidad y precio */}
-      {elegido && <HojaAgregar producto={elegido} onCerrar={() => setElegido(null)} onAgregar={agregar} />}
+      {elegido && <HojaAgregar producto={elegido} onCerrar={() => setElegido(null)} onAgregar={agregar} precioFijo={!esAdminTotal} />}
 
       {/* Hoja: cobrar (celular) */}
       {cobrando && (
@@ -459,8 +459,9 @@ function PanelCobro({ lineas, cambiarLinea, metodo, setMetodo, entrega, setEntre
               $
               <input
                 key={`${l.clave}-${l.precio}`}
-                className="campo ml-1 w-[4.5rem] px-2 py-1.5 text-right"
+                className={`campo ml-1 w-[4.5rem] px-2 py-1.5 text-right ${esAdminTotal ? "" : "bg-hueso/60"}`}
                 inputMode="decimal"
+                readOnly={!esAdminTotal}
                 defaultValue={l.precio.toFixed(2)}
                 onBlur={(e) => {
                   const n = aNumero(e.target.value);
@@ -666,7 +667,7 @@ function Hoja({ titulo, onCerrar, children }) {
   );
 }
 
-function HojaAgregar({ producto, onCerrar, onAgregar }) {
+function HojaAgregar({ producto, onCerrar, onAgregar, precioFijo = false }) {
   const tallas = ordenarTallas(producto.tallas || []);
   const [talla, setTalla] = useState(tallas.find((t) => t.stock > 0)?.talla || null);
   const [cantidad, setCantidad] = useState(1);
@@ -712,7 +713,13 @@ function HojaAgregar({ producto, onCerrar, onAgregar }) {
           <span className="etiqueta mb-2 block">Precio unitario</span>
           <span className="flex items-center rounded-xl border border-marino/20 px-3">
             $
-            <input className="h-12 w-full bg-transparent pl-1 text-lg font-semibold outline-none" inputMode="decimal" value={precio} onChange={(e) => setPrecio(e.target.value)} />
+            <input
+              className="h-12 w-full bg-transparent pl-1 text-lg font-semibold outline-none"
+              inputMode="decimal"
+              value={precio}
+              readOnly={precioFijo}
+              onChange={(e) => setPrecio(e.target.value)}
+            />
           </span>
         </label>
       </div>
