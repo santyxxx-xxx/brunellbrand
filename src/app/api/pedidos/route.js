@@ -51,6 +51,15 @@ export async function POST(request) {
     }
 
     const calculo = await calcularPedido(admin, validacionItems.items, tarifaId, cliente.provincia);
+
+    // Pedido rápido: no se guarda en el panel (se registra al vender); solo se arma el mensaje con su número
+    if (rapido) {
+      const { data: numero, error: errorNumero } = await admin.rpc("siguiente_numero_web");
+      if (errorNumero) throw new ErrorPedido("No pudimos preparar tu pedido. Intenta de nuevo.", 500);
+      const mensaje = mensajePedidoRapido({ numero, cliente_nombre: cliente.nombre, subtotal: calculo.subtotal }, calculo.lineas);
+      return NextResponse.json({ numero, urlWhatsApp: enlaceWhatsApp(TIENDA.whatsapp[0]?.numero, mensaje) });
+    }
+
     const pedido = await crearPedido(admin, { cliente, calculo, userId });
 
     if (userId && cuerpo.guardarDireccion && !rapido) {
@@ -71,7 +80,7 @@ export async function POST(request) {
 
     // Sin pasarela: el pedido queda guardado y se termina por WhatsApp
     if (!TIENDA.pagoEnLinea) {
-      const mensaje = rapido ? mensajePedidoRapido(pedido, calculo.lineas) : mensajePedidoWhatsApp(pedido, calculo.lineas);
+      const mensaje = mensajePedidoWhatsApp(pedido, calculo.lineas);
       return NextResponse.json({
         pedidoId: pedido.id,
         numero: pedido.numero,
