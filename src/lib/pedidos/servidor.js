@@ -80,13 +80,18 @@ export async function calcularPedido(admin, items, tarifaId, provincia) {
 
   if (problemas.length) throw new ErrorPedido(problemas.join(" "), 409);
 
-  const { data: tarifa } = await admin
-    .from("tarifas_envio")
-    .select("id, metodo, provincia, nombre, costo, activo")
-    .eq("id", tarifaId)
-    .maybeSingle();
-  if (!tarifa || !tarifa.activo || tarifa.provincia !== provincia) {
-    throw new ErrorPedido("Elige una opción de envío válida para tu provincia.");
+  // Pedido rápido por WhatsApp: el envío lo coordina un asesor
+  let tarifa = { id: null, metodo: "por_coordinar", provincia: null, nombre: "Por coordinar", costo: 0, activo: true };
+  if (tarifaId !== null) {
+    const { data } = await admin
+      .from("tarifas_envio")
+      .select("id, metodo, provincia, nombre, costo, activo")
+      .eq("id", tarifaId)
+      .maybeSingle();
+    tarifa = data;
+    if (!tarifa || !tarifa.activo || tarifa.provincia !== provincia) {
+      throw new ErrorPedido("Elige una opción de envío válida para tu provincia.");
+    }
   }
 
   const subtotal = redondear(lineas.reduce((s, l) => s + l.subtotal, 0));

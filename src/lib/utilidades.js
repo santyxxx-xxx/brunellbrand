@@ -40,6 +40,17 @@ export function enlaceWhatsApp(numero, mensaje) {
   return `https://wa.me/${limpio}?text=${encodeURIComponent(mensaje)}`;
 }
 
+// Mensaje del pedido rápido: solo nombre y prendas; un asesor coordina lo demás
+export function mensajePedidoRapido(pedido, items = []) {
+  return [
+    `¡Hola Brunel Brand! Soy ${pedido.cliente_nombre} y quiero hacer este pedido (#${pedido.numero}):`,
+    "",
+    ...items.map((i) => `• ${i.cantidad} x ${i.nombre} — Talla ${i.talla} — ${formatearPrecio(i.subtotal)}`),
+    "",
+    `*Total: ${formatearPrecio(pedido.subtotal)}* (más envío, si aplica)`,
+  ].join("\n");
+}
+
 // Mensaje de WhatsApp con el pedido completo (se arma con los precios que calculó el servidor)
 export function mensajePedidoWhatsApp(pedido, items = []) {
   const lineas = [

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useCarrito } from "@/context/CarritoContext";
 import { TIENDA } from "@/config/tienda";
@@ -8,6 +9,55 @@ import { IconoCerrar, IconoWhatsApp } from "@/components/tienda/Iconos";
 
 export default function PaginaCarrito() {
   const { items, cargado, cambiarCantidad, quitar, vaciar, subtotal } = useCarrito();
+  const [nombre, setNombre] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState("");
+  const [listo, setListo] = useState(null); // { nombre, numero, urlWhatsApp }
+
+  // Pedido rápido: guarda el pedido y abre WhatsApp con el detalle
+  async function enviarPedido(e) {
+    e.preventDefault();
+    if (nombre.trim().length < 2) return setError("Escribe tu nombre.");
+    setEnviando(true);
+    setError("");
+    try {
+      const respuesta = await fetch("/api/pedidos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          modo: "rapido",
+          cliente: { nombre: nombre.trim() },
+          items: items.map((i) => ({ productoId: i.productoId, talla: i.talla, cantidad: i.cantidad })),
+        }),
+      });
+      const r = await respuesta.json();
+      if (!respuesta.ok || !r.urlWhatsApp) throw new Error(r.error || "No pudimos enviar tu pedido. Intenta de nuevo.");
+      setListo({ nombre: nombre.trim(), numero: r.numero, urlWhatsApp: r.urlWhatsApp });
+      vaciar();
+      window.location.href = r.urlWhatsApp;
+    } catch (err) {
+      setError(err.message);
+      setEnviando(false);
+    }
+  }
+
+  if (listo) {
+    return (
+      <div className="contenedor flex min-h-[55vh] flex-col items-center justify-center pt-10 text-center">
+        <p className="etiqueta text-ocre">Pedido #{listo.numero}</p>
+        <h1 className="titulo-seccion mt-2">¡Gracias, {listo.nombre.split(" ")[0]}!</h1>
+        <p className="mt-3 max-w-md text-sm text-marino/70">
+          Recibimos tu pedido. Un asesor coordinará contigo los detalles de pago y entrega por WhatsApp.
+        </p>
+        <a href={listo.urlWhatsApp} target="_blank" rel="noopener noreferrer" className="btn-ocre mt-6">
+          <IconoWhatsApp className="h-5 w-5" /> Abrir WhatsApp
+        </a>
+        <Link href="/catalogo" className="mt-4 text-xs text-marino/70 underline underline-offset-4">
+          Seguir viendo prendas
+        </Link>
+      </div>
+    );
+  }
 
   if (!cargado) {
     return <div className="contenedor min-h-[50vh] pt-10" />;
@@ -85,7 +135,9 @@ export default function PaginaCarrito() {
             <span>Subtotal</span>
             <span className="font-semibold">{formatearPrecio(subtotal)}</span>
           </div>
-          <p className="mt-1 text-xs text-marino/60">El envío se calcula en el siguiente paso según tu provincia.</p>
+          <p className="mt-1 text-xs text-marino/60">
+            {TIENDA.pagoEnLinea ? "El envío se calcula en el siguiente paso según tu provincia." : "El envío y el pago se coordinan por WhatsApp."}
+          </p>
 
           {TIENDA.pagoEnLinea ? (
             <>
@@ -98,17 +150,24 @@ export default function PaginaCarrito() {
               </a>
             </>
           ) : (
-            <>
-              <Link href="/checkout" className="btn-ocre mt-6 w-full py-4">
-                <IconoWhatsApp className="h-5 w-5" /> Finalizar pedido por WhatsApp
-              </Link>
-              <p className="mt-2 text-center text-[11px] text-marino/50">
-                Pones tus datos de envío y te llevamos a WhatsApp con el pedido listo.
-              </p>
-              <a href={enlaceWhatsApp(TIENDA.whatsapp[0]?.numero, mensaje)} target="_blank" rel="noopener noreferrer" className="mt-4 block text-center text-xs text-marino/70 underline underline-offset-4">
-                O escríbenos directo con lo que llevas en el carrito
-              </a>
-            </>
+            <form onSubmit={enviarPedido} className="mt-6">
+              <label className="text-sm font-medium" htmlFor="nombre-pedido">
+                Tu nombre
+              </label>
+              <input
+                id="nombre-pedido"
+                className="campo mt-1"
+                placeholder="Nombre y apellido"
+                autoComplete="name"
+                value={nombre}
+                onChange={(e) => setNombre(e.target.value)}
+              />
+              {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
+              <button type="submit" disabled={enviando} className="btn-ocre mt-3 w-full py-4">
+                <IconoWhatsApp className="h-5 w-5" /> {enviando ? "Enviando..." : "Enviar pedido por WhatsApp"}
+              </button>
+              <p className="mt-2 text-center text-[11px] text-marino/50">Un asesor coordinará contigo el pago y la entrega.</p>
+            </form>
           )}
           <button type="button" onClick={vaciar} className="mt-3 w-full text-center text-xs text-marino/60 underline underline-offset-4">
             Vaciar carrito

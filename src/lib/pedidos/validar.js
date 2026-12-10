@@ -36,6 +36,30 @@ export function validarCliente(entrada = {}) {
   return { ok: Object.keys(errores).length === 0, errores, cliente: c };
 }
 
+// Pedido rápido por WhatsApp: solo el nombre; el resto lo coordina un asesor
+export function validarClienteRapido(entrada = {}) {
+  const nombre = texto(entrada.nombre, 120);
+  const errores = {};
+  if (nombre.length < 2) errores.nombre = "Escribe tu nombre.";
+  const pendiente = "Por coordinar";
+  return {
+    ok: Object.keys(errores).length === 0,
+    errores,
+    cliente: {
+      nombre,
+      cedula: "",
+      correo: "",
+      telefono: "-",
+      provincia: pendiente,
+      ciudad: pendiente,
+      sector: pendiente,
+      direccion: pendiente,
+      referencia: "",
+      notas: "",
+    },
+  };
+}
+
 // Valida la lista de productos que manda el carrito (solo ids, tallas y cantidades)
 export function validarItems(entrada) {
   if (!Array.isArray(entrada) || entrada.length === 0) return { ok: false, error: "Tu carrito está vacío." };

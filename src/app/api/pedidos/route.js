@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { obtenerClienteAdmin } from "@/lib/supabase/admin";
 import { obtenerClienteServidor } from "@/lib/supabase/servidor";
-import { validarCliente, validarItems } from "@/lib/pedidos/validar";
+import { validarCliente, validarClienteRapido, validarItems } from "@/lib/pedidos/validar";
 import { calcularPedido, crearPedido, iniciarPago, ErrorPedido } from "@/lib/pedidos/servidor";
 import { urlSitio } from "@/lib/sitio";
 import { TIENDA } from "@/config/tienda";
-import { enlaceWhatsApp, mensajePedidoWhatsApp } from "@/lib/utilidades";
+import { enlaceWhatsApp, mensajePedidoRapido, mensajePedidoWhatsApp } from "@/lib/utilidades";
 
 export const dynamic = "force-dynamic";
 
@@ -19,19 +19,22 @@ export async function POST(request) {
     return NextResponse.json({ error: "Solicitud inválida." }, { status: 400 });
   }
 
-  if (!cuerpo?.aceptaPoliticas) {
+  // Pedido rápido (sin pasarela): solo el nombre; un asesor coordina el resto por WhatsApp
+  const rapido = cuerpo?.modo === "rapido" && !TIENDA.pagoEnLinea;
+
+  if (!rapido && !cuerpo?.aceptaPoliticas) {
     return NextResponse.json({ error: "Debes aceptar la política de privacidad y las condiciones de compra." }, { status: 400 });
   }
 
-  const validacionCliente = validarCliente(cuerpo.cliente);
+  const validacionCliente = rapido ? validarClienteRapido(cuerpo.cliente) : validarCliente(cuerpo.cliente);
   if (!validacionCliente.ok) {
     return NextResponse.json({ error: "Revisa los datos del formulario.", errores: validacionCliente.errores }, { status: 400 });
   }
   const validacionItems = validarItems(cuerpo.items);
   if (!validacionItems.ok) return NextResponse.json({ error: validacionItems.error }, { status: 400 });
 
-  const tarifaId = parseInt(cuerpo.tarifaId, 10);
-  if (!Number.isFinite(tarifaId)) return NextResponse.json({ error: "Elige una opción de envío." }, { status: 400 });
+  const tarifaId = rapido ? null : parseInt(cuerpo.tarifaId, 10);
+  if (!rapido && !Number.isFinite(tarifaId)) return NextResponse.json({ error: "Elige una opción de envío." }, { status: 400 });
 
   try {
     const admin = obtenerClienteAdmin();
@@ -50,7 +53,7 @@ export async function POST(request) {
     const calculo = await calcularPedido(admin, validacionItems.items, tarifaId, cliente.provincia);
     const pedido = await crearPedido(admin, { cliente, calculo, userId });
 
-    if (userId && cuerpo.guardarDireccion) {
+    if (userId && cuerpo.guardarDireccion && !rapido) {
       await admin.from("perfiles_clientes").upsert({
         user_id: userId,
         nombre: cliente.nombre,
@@ -68,7 +71,7 @@ export async function POST(request) {
 
     // Sin pasarela: el pedido queda guardado y se termina por WhatsApp
     if (!TIENDA.pagoEnLinea) {
-      const mensaje = mensajePedidoWhatsApp(pedido, calculo.lineas);
+      const mensaje = rapido ? mensajePedidoRapido(pedido, calculo.lineas) : mensajePedidoWhatsApp(pedido, calculo.lineas);
       return NextResponse.json({
         pedidoId: pedido.id,
         numero: pedido.numero,
