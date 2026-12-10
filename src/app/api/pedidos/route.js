@@ -100,7 +100,7 @@ export async function POST(request) {
     });
   } catch (error) {
     if (error instanceof ErrorPedido) {
-      return NextResponse.json({ error: error.message }, { status: error.estado });
+      return NextResponse.json({ error: error.message, ...(error.datos || {}) }, { status: error.estado });
     }
     console.error("[api/pedidos]", error);
     return NextResponse.json({ error: "Ocurrió un error inesperado. Intenta de nuevo." }, { status: 500 });

@@ -4,7 +4,6 @@ import { obtenerCategorias, obtenerProductos } from "@/lib/consultas";
 import TarjetaProducto from "@/components/tienda/TarjetaProducto";
 import Revelar from "@/components/marca/Revelar";
 import SelectorOrden from "@/components/catalogo/SelectorOrden";
-import FranjaConfianza from "@/components/tienda/FranjaConfianza";
 import { arbolCategorias, categoriaPrincipal } from "@/lib/categorias";
 
 export const revalidate = 60;
@@ -73,19 +72,11 @@ export default async function Catalogo({ searchParams }) {
 
   return (
     <div className="contenedor pt-10">
-      <p className="etiqueta text-ocre">
-        {principal && principal.id !== categoriaActual?.id ? `Catálogo · ${principal.nombre}` : "Catálogo"}
-      </p>
-      <h1 className="titulo-seccion mt-1">{categoriaActual ? categoriaActual.nombre : "Todos los productos"}</h1>
-
-      <div className="mt-5">
-        <FranjaConfianza compacta />
-      </div>
+      <h1 className="titulo-seccion">{categoriaActual ? categoriaActual.nombre : "Catálogo"}</h1>
 
       {/* Filtros */}
       <div className="mt-6 space-y-4">
         <div>
-          <p className="etiqueta mb-2 text-marino/60">Categoría</p>
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
             <Chip href={construirUrl(filtros, { categoria: "" })} activo={!filtros.categoria}>
               Todas

@@ -74,7 +74,7 @@ export function validarItems(entrada) {
       return { ok: false, error: "Hay un producto inválido en tu carrito. Vacíalo y vuelve a agregarlo." };
     }
     const clave = `${productoId}|${talla}`;
-    agrupados.set(clave, { productoId, talla, cantidad: Math.min(10, (agrupados.get(clave)?.cantidad || 0) + cantidad) });
+    agrupados.set(clave, { productoId, talla, cantidad: Math.min(999, (agrupados.get(clave)?.cantidad || 0) + cantidad) });
   }
   return { ok: true, items: [...agrupados.values()] };
 }

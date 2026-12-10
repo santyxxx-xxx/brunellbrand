@@ -30,8 +30,7 @@ export default async function Inicio() {
           <GrifoParallax className="h-full w-full" />
         </div>
         <div className="contenedor banner-entrada relative flex min-h-[70vh] flex-col justify-end py-16 sm:min-h-[60vh] sm:justify-center">
-          <p className="etiqueta text-ocre">{BANNER.antetitulo}</p>
-          <h1 className="mt-4 max-w-2xl font-serif text-5xl font-medium leading-[1.05] sm:text-6xl lg:text-7xl">
+          <h1 className="max-w-2xl font-serif text-5xl font-medium leading-[1.05] sm:text-6xl lg:text-7xl">
             {BANNER.titulo}
           </h1>
           <p className="mt-5 max-w-md text-base text-hueso/75">{BANNER.texto}</p>
@@ -77,9 +76,6 @@ export default async function Inicio() {
                 <div className="absolute inset-0 bg-linear-to-t from-marino/80 to-transparent" />
                 <div className="relative">
                   <p className="font-serif text-2xl">{c.nombre}</p>
-                  <span className="mt-1 inline-flex items-center gap-1 text-xs text-ocre">
-                    Explorar <IconoFlecha className="h-3 w-3" />
-                  </span>
                 </div>
               </Link>
               </Revelar>
@@ -91,10 +87,7 @@ export default async function Inicio() {
       {/* Destacados */}
       <section className="contenedor pt-16">
         <Revelar className="flex items-end justify-between">
-          <div>
-            <p className="etiqueta text-ocre">Selección Brunel</p>
-            <h2 className="titulo-seccion mt-1">Destacados</h2>
-          </div>
+          <h2 className="titulo-seccion">Destacados</h2>
           <Link href="/catalogo" className="text-sm underline underline-offset-4 hover:text-ocre">
             Ver catálogo
           </Link>

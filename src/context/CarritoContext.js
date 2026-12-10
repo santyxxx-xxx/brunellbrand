@@ -5,7 +5,8 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 const CarritoContext = createContext(null);
 const CLAVE = "brunel-carrito-v1";
 
-// Cada ítem: { clave, productoId, slug, nombre, precio, imagen, talla, cantidad, stock }
+// Cada ítem: { clave, productoId, slug, nombre, precio, imagen, talla, cantidad }
+// El stock se revisa al enviar el pedido (el cliente puede pedir más y se le avisa ahí)
 export function CarritoProvider({ children }) {
   const [items, setItems] = useState([]);
   const [cargado, setCargado] = useState(false);
@@ -38,7 +39,7 @@ export function CarritoProvider({ children }) {
         if (existente) {
           return actuales.map((i) =>
             i.clave === clave
-              ? { ...i, cantidad: Math.min(i.cantidad + item.cantidad, item.stock || 99) }
+              ? { ...i, cantidad: Math.min(i.cantidad + item.cantidad, 99) }
               : i
           );
         }
@@ -49,7 +50,7 @@ export function CarritoProvider({ children }) {
     function cambiarCantidad(clave, cantidad) {
       setItems((actuales) =>
         actuales
-          .map((i) => (i.clave === clave ? { ...i, cantidad: Math.min(cantidad, i.stock || 99) } : i))
+          .map((i) => (i.clave === clave ? { ...i, cantidad: Math.min(cantidad, 99) } : i))
           .filter((i) => i.cantidad > 0)
       );
     }

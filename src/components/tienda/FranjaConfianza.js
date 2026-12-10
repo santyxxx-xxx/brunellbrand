@@ -31,11 +31,11 @@ export default async function FranjaConfianza({ compacta = false }) {
         : null;
   const items = [
     contador && { tipo: "entregados", ...contador },
-    { tipo: "envios", titulo: "Envíos a todo el país", texto: "Servientrega y entrega local en Quito" },
-    { tipo: "cambios", titulo: "Cambios fáciles", texto: "15 días para cambiar tu prenda", href: "/politicas/cambios-y-devoluciones" },
+    { tipo: "envios", titulo: "Envíos a todo el país" },
+    { tipo: "cambios", titulo: "Cambios en 15 días", href: "/politicas/cambios-y-devoluciones" },
     TIENDA.pagoEnLinea
       ? { tipo: "pago", titulo: "Pago seguro", texto: "Tarjeta de crédito o débito con PayPhone" }
-      : { tipo: "pago", titulo: "Paga como prefieras", texto: "Transferencia, efectivo o tarjeta" },
+      : { tipo: "pago", titulo: "Transferencia, efectivo o tarjeta" },
   ].filter(Boolean);
 
   return (
@@ -50,11 +50,11 @@ export default async function FranjaConfianza({ compacta = false }) {
             <Icono tipo={item.tipo} />
             <span className="min-w-0">
               <span className="block text-[13px] font-semibold leading-tight">{item.titulo}</span>
-              {!compacta && <span className="mt-0.5 block text-[11px] leading-snug text-marino/60">{item.texto}</span>}
+              
             </span>
           </>
         );
-        const clase = `flex items-start gap-2.5 bg-white ${compacta ? "p-3" : "p-4"}`;
+        const clase = `flex items-center gap-2.5 bg-white ${compacta ? "p-3" : "p-4"}`;
         return item.href ? (
           <Link key={item.tipo} href={item.href} className={`${clase} transition hover:bg-hueso`}>{contenido}</Link>
         ) : (

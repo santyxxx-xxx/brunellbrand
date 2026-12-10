@@ -13,10 +13,11 @@ export default function PaginaCarrito() {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
   const [listo, setListo] = useState(null); // { nombre, numero, urlWhatsApp }
+  const [faltantes, setFaltantes] = useState(null); // prendas con menos stock del pedido
 
-  // Pedido rápido: guarda el pedido y abre WhatsApp con el detalle
-  async function enviarPedido(e) {
-    e.preventDefault();
+  // Pedido rápido: arma el mensaje y abre WhatsApp con el detalle
+  async function enviarPedido(e, lista = items) {
+    e?.preventDefault();
     if (nombre.trim().length < 2) return setError("Escribe tu nombre.");
     setEnviando(true);
     setError("");
@@ -27,10 +28,16 @@ export default function PaginaCarrito() {
         body: JSON.stringify({
           modo: "rapido",
           cliente: { nombre: nombre.trim() },
-          items: items.map((i) => ({ productoId: i.productoId, talla: i.talla, cantidad: i.cantidad })),
+          items: lista.map((i) => ({ productoId: i.productoId, talla: i.talla, cantidad: i.cantidad })),
         }),
       });
       const r = await respuesta.json();
+      // Piden más de lo que hay: se avisa y el cliente decide si sigue con lo disponible
+      if (respuesta.status === 409 && r.faltantes?.length) {
+        setFaltantes(r.faltantes);
+        setEnviando(false);
+        return;
+      }
       if (!respuesta.ok || !r.urlWhatsApp) throw new Error(r.error || "No pudimos enviar tu pedido. Intenta de nuevo.");
       setListo({ nombre: nombre.trim(), numero: r.numero, urlWhatsApp: r.urlWhatsApp });
       vaciar();
@@ -39,6 +46,23 @@ export default function PaginaCarrito() {
       setError(err.message);
       setEnviando(false);
     }
+  }
+
+  // Sigue con lo disponible: ajusta el carrito y vuelve a enviar
+  function seguirConDisponible() {
+    const ajustada = items
+      .map((i) => {
+        const f = faltantes.find((x) => x.productoId === i.productoId && x.talla === i.talla);
+        return f ? { ...i, cantidad: Math.min(i.cantidad, f.disponible) } : i;
+      })
+      .filter((i) => i.cantidad > 0);
+    for (const i of items) {
+      const nueva = ajustada.find((x) => x.clave === i.clave);
+      if (!nueva) quitar(i.clave);
+      else if (nueva.cantidad !== i.cantidad) cambiarCantidad(i.clave, nueva.cantidad);
+    }
+    setFaltantes(null);
+    if (ajustada.length) enviarPedido(null, ajustada);
   }
 
   if (listo) {
@@ -87,8 +111,43 @@ export default function PaginaCarrito() {
     .filter((l) => l !== null)
     .join("\n");
 
+  const quedaAlgo = faltantes?.some((f) => {
+    const i = items.find((x) => x.productoId === f.productoId && x.talla === f.talla);
+    return f.disponible > 0 && i;
+  }) || items.some((i) => !faltantes?.some((f) => f.productoId === i.productoId && f.talla === i.talla));
+
   return (
     <div className="contenedor pt-10">
+      {faltantes && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-marino/50 p-4 sm:items-center" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6">
+            <h2 className="font-serif text-2xl">No tenemos todo lo que pediste</h2>
+            <ul className="mt-4 space-y-2 text-sm">
+              {faltantes.map((f) => (
+                <li key={`${f.productoId}-${f.talla}`} className="rounded-lg bg-hueso p-3">
+                  <span className="font-medium">{f.nombre}</span> · Talla {f.talla}
+                  <span className="block text-marino/70">
+                    {f.disponible > 0 ? `Pediste ${f.pedido}, máximo disponible: ${f.disponible}` : "Agotado"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {quedaAlgo ? (
+              <>
+                <p className="mt-4 text-sm">¿Quieres seguir con la compra con lo disponible?</p>
+                <button type="button" onClick={seguirConDisponible} className="btn-ocre mt-4 w-full py-3.5">
+                  <IconoWhatsApp className="h-5 w-5" /> Sí, seguir con la compra
+                </button>
+              </>
+            ) : (
+              <p className="mt-4 text-sm">Por ahora no hay stock de estas prendas.</p>
+            )}
+            <button type="button" onClick={() => setFaltantes(null)} className="mt-3 w-full text-center text-sm underline underline-offset-4">
+              Volver al carrito
+            </button>
+          </div>
+        </div>
+      )}
       <h1 className="titulo-seccion">Mi carrito</h1>
 
       <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_380px]">
@@ -135,9 +194,7 @@ export default function PaginaCarrito() {
             <span>Subtotal</span>
             <span className="font-semibold">{formatearPrecio(subtotal)}</span>
           </div>
-          <p className="mt-1 text-xs text-marino/60">
-            {TIENDA.pagoEnLinea ? "El envío se calcula en el siguiente paso según tu provincia." : "El envío y el pago se coordinan por WhatsApp."}
-          </p>
+          {TIENDA.pagoEnLinea && <p className="mt-1 text-xs text-marino/60">El envío se calcula en el siguiente paso según tu provincia.</p>}
 
           {TIENDA.pagoEnLinea ? (
             <>

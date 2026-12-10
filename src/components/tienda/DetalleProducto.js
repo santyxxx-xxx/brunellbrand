@@ -153,17 +153,17 @@ export default function DetalleProducto({ producto: inicial }) {
                     onClick={() => elegirOpcion(o)}
                     className={`h-12 rounded-lg border px-5 text-sm font-semibold transition ${
                       opcion === o ? "border-marino bg-marino text-white" : "border-marino/25 bg-white hover:border-marino"
-                    } ${hay ? "" : "opacity-40"}`}
+                    } ${hay ? "" : "line-through opacity-35"}`}
                   >
                     {o}
-                    {!hay && <span className="ml-1 text-[10px] font-normal">(agotada)</span>}
+
                   </button>
                 );
               })}
             </div>
           </div>
         )}
-        {opciones.length === 1 && <p className="mt-3 text-sm text-marino/70">Estilo: {opciones[0]}</p>}
+        {opciones.length === 1 && <p className="mt-3 text-sm text-marino/70">{opciones[0]}</p>}
 
         {/* Tallas */}
         <div className="mt-8">
@@ -195,15 +195,7 @@ export default function DetalleProducto({ producto: inicial }) {
               );
             })}
           </div>
-          <p className="mt-3 text-sm">
-            {agotado ? (
-              <span className="font-semibold text-marino/70">Producto agotado</span>
-            ) : stockDisponible > 0 && stockDisponible <= 3 ? (
-              <span className="font-semibold text-ocre-oscuro">¡Últimas {stockDisponible} unidades en talla {talla}!</span>
-            ) : (
-              <span className="text-marino/70">Disponible: {stockDisponible} unidades</span>
-            )}
-          </p>
+          {agotado && <p className="mt-3 text-sm font-semibold text-marino/70">Agotado</p>}
         </div>
 
         {/* Cantidad */}
@@ -223,7 +215,7 @@ export default function DetalleProducto({ producto: inicial }) {
               <button
                 type="button"
                 className="h-10 w-10 text-lg"
-                onClick={() => setCantidad((c) => Math.min(stockDisponible || 1, c + 1))}
+                onClick={() => setCantidad((c) => Math.min(99, c + 1))}
                 aria-label="Sumar"
               >
                 +
@@ -259,7 +251,7 @@ export default function DetalleProducto({ producto: inicial }) {
           </div>
         )}
 
-        <p className="mt-6 text-xs text-marino/50">Código: {producto.sku}</p>
+
       </div>
     </div>
   );

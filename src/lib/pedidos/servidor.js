@@ -13,9 +13,10 @@ import { nombreConOpcion } from "@/lib/utilidades";
 import { TIENDA } from "@/config/tienda";
 
 export class ErrorPedido extends Error {
-  constructor(mensaje, estado = 400) {
+  constructor(mensaje, estado = 400, datos = null) {
     super(mensaje);
     this.estado = estado;
+    this.datos = datos;
   }
 }
 
@@ -46,17 +47,20 @@ export async function calcularPedido(admin, items, tarifaId, provincia) {
   const costoPorId = new Map((costos || []).map((c) => [c.producto_id, Number(c.costo)]));
   const lineas = [];
   const problemas = [];
+  const faltantes = []; // prendas con menos stock del que se pidió (para avisar al cliente)
 
   for (const item of items) {
     const producto = porId.get(item.productoId);
     // Las prendas de categorías ocultas (Básicas, Polos) se venden solo en tienda
     if (!producto || !producto.activo || producto.categoria?.visible === false) {
       problemas.push("Un producto de tu carrito ya no está disponible.");
+      faltantes.push({ productoId: item.productoId, talla: item.talla, nombre: "Un producto de tu carrito", pedido: item.cantidad, disponible: 0 });
       continue;
     }
     const talla = (producto.tallas || []).find((t) => t.talla === item.talla);
     const stock = talla?.stock || 0;
     if (stock < item.cantidad) {
+      faltantes.push({ productoId: producto.id, talla: item.talla, nombre: nombreConOpcion(producto), pedido: item.cantidad, disponible: stock });
       problemas.push(
         stock === 0
           ? `${nombreConOpcion(producto)} (talla ${item.talla}) está agotado.`
@@ -78,7 +82,7 @@ export async function calcularPedido(admin, items, tarifaId, provincia) {
     });
   }
 
-  if (problemas.length) throw new ErrorPedido(problemas.join(" "), 409);
+  if (problemas.length) throw new ErrorPedido(problemas.join(" "), 409, { faltantes });
 
   // Pedido rápido por WhatsApp: el envío lo coordina un asesor
   let tarifa = { id: null, metodo: "por_coordinar", provincia: null, nombre: "Por coordinar", costo: 0, activo: true };
