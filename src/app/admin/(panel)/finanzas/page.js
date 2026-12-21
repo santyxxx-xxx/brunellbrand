@@ -169,6 +169,7 @@ function Prestamo({ prestamo: p, caja, onCambio }) {
           <p className="font-medium">{p.prestamista}</p>
           <p className="text-xs text-marino/60">
             Prestó {formatearPrecio(p.monto)} el {fechaTexto(p.fecha)}
+            {p.entra_caja === false && " · no suma a la caja"}
             {p.nota ? ` · ${p.nota}` : ""}
           </p>
         </div>
@@ -234,6 +235,7 @@ function FormPrestamo({ onListo }) {
   const [monto, setMonto] = useState("");
   const [fecha, setFecha] = useState(hoyIso());
   const [nota, setNota] = useState("");
+  const [entraCaja, setEntraCaja] = useState(true);
   const [mensaje, setMensaje] = useState("");
   async function guardar(e) {
     e.preventDefault();
@@ -242,7 +244,7 @@ function FormPrestamo({ onListo }) {
     if (!Number.isFinite(valor) || valor <= 0) return setMensaje("Escribe el monto.");
     const { error } = await obtenerClienteNavegador()
       .from("prestamos")
-      .insert({ prestamista: prestamista.trim(), monto: valor, fecha, nota: nota.trim() || null });
+      .insert({ prestamista: prestamista.trim(), monto: valor, fecha, nota: nota.trim() || null, entra_caja: entraCaja });
     if (error) return setMensaje(error.message);
     onListo();
   }
@@ -252,6 +254,13 @@ function FormPrestamo({ onListo }) {
       <input className="campo py-2" inputMode="decimal" placeholder="Monto $" value={monto} onChange={(e) => setMonto(e.target.value)} />
       <input type="date" className="campo py-2" value={fecha} onChange={(e) => setFecha(e.target.value)} />
       <input className="campo py-2" placeholder="Nota (opcional)" value={nota} onChange={(e) => setNota(e.target.value)} />
+      <label className="flex items-start gap-2 text-xs sm:col-span-2">
+        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-ocre" checked={entraCaja} onChange={(e) => setEntraCaja(e.target.checked)} />
+        <span>
+          Suma a la plata para reinvertir
+          <span className="block text-marino/50">Desmárcalo si esa plata ya se gastó antes (por ejemplo, en una compra ya registrada).</span>
+        </span>
+      </label>
       <div className="flex items-center gap-3 sm:col-span-2">
         <button type="submit" className="btn-marino px-5 py-2 text-xs">Guardar préstamo</button>
         {mensaje && <span className="text-xs text-red-700">{mensaje}</span>}

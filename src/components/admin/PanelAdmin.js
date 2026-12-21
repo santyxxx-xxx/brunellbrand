@@ -16,9 +16,9 @@ export function useRol() {
 }
 
 const MENU = [
+  { href: "/admin/vender", texto: "＋ Vender", destacado: true },
   { href: "/admin", texto: "Productos" },
   { href: "/admin/compras", texto: "Compras de mercadería", soloAdmin: true },
-  { href: "/admin/vender", texto: "＋ Vender", destacado: true },
   { href: "/admin/dashboard", texto: "Dashboard", soloAdmin: true },
   { href: "/admin/finanzas", texto: "Caja y deudas", soloAdmin: true },
   { href: "/admin/pedidos", texto: "Pedidos" },

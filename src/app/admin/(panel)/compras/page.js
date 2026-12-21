@@ -61,7 +61,13 @@ export default function Compras() {
   const resumen = useMemo(() => {
     const porProveedor = {};
     for (const p of proveedores) porProveedor[p.id] = { pagado: 0, recibido: 0, prendas: 0 };
-    for (const p of pagos) porProveedor[p.proveedor_id] && (porProveedor[p.proveedor_id].pagado += n(p.monto));
+    for (const p of pagos) {
+      const r = porProveedor[p.proveedor_id];
+      if (!r) continue;
+      r.pagadoTotal = (r.pagadoTotal || 0) + n(p.monto);
+      // Los pagos anteriores a esta sección ya están en el inventario: no entran en el control
+      if (p.controlado !== false) r.pagado += n(p.monto);
+    }
     for (const e of entregas) {
       const r = porProveedor[e.proveedor_id];
       if (!r) continue;
@@ -71,13 +77,17 @@ export default function Compras() {
       }
     }
     const total = Object.values(porProveedor).reduce(
-      (t, r) => ({ pagado: t.pagado + r.pagado, recibido: t.recibido + r.recibido, prendas: t.prendas + r.prendas }),
-      { pagado: 0, recibido: 0, prendas: 0 }
+      (t, r) => ({
+        pagado: t.pagado + r.pagado,
+        pagadoTotal: t.pagadoTotal + (r.pagadoTotal || 0),
+        recibido: t.recibido + r.recibido,
+        prendas: t.prendas + r.prendas,
+      }),
+      { pagado: 0, pagadoTotal: 0, recibido: 0, prendas: 0 }
     );
     return { porProveedor, total };
   }, [proveedores, pagos, entregas]);
 
-  const totalTreinta = treinta.reduce((s, t) => s + n(t.valor), 0);
 
   return (
     <div className="space-y-5">
@@ -91,10 +101,14 @@ export default function Compras() {
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Dato titulo="Pagado a proveedores" valor={formatearPrecio(resumen.total.pagado)} />
+        <Dato titulo="Pagado a proveedores" valor={formatearPrecio(resumen.total.pagadoTotal)} />
+        <Dato titulo="Pagos nuevos (desde el 21 dic)" valor={formatearPrecio(resumen.total.pagado)} />
         <Dato titulo="Mercadería recibida" valor={formatearPrecio(resumen.total.recibido)} detalle={`${resumen.total.prendas} prendas a costo`} />
-        <Dato titulo="Diferencia" valor={formatearPrecio(resumen.total.pagado - resumen.total.recibido)} detalle={textoDiferencia(resumen.total.pagado - resumen.total.recibido)} />
-        <Dato titulo="Compras en Treinta (ene–oct)" valor={formatearPrecio(totalTreinta)} />
+        <Dato
+          titulo="Diferencia"
+          valor={formatearPrecio(resumen.total.pagado - resumen.total.recibido)}
+          detalle={textoDiferencia(resumen.total.pagado - resumen.total.recibido)}
+        />
       </div>
 
       {nuevoProveedor && (
@@ -122,12 +136,15 @@ export default function Compras() {
                   <div className="min-w-0">
                     <p className="truncate font-medium">{p.nombre}</p>
                     <p className="text-xs text-marino/60">
-                      Pagado {formatearPrecio(r.pagado)} · Recibido {formatearPrecio(r.recibido)}
+                      Pagado {formatearPrecio(r.pagadoTotal || 0)}
+                      {(r.pagado > 0 || r.recibido > 0) && ` · Nuevos: pagado ${formatearPrecio(r.pagado)}, recibido ${formatearPrecio(r.recibido)}`}
                     </p>
                   </div>
-                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${Math.abs(dif) < 0.01 ? "bg-green-100 text-green-800" : dif > 0 ? "bg-orange-100 text-orange-800" : "bg-blue-100 text-blue-800"}`}>
-                    {textoDiferencia(dif, true)}
-                  </span>
+                  {(r.pagado > 0 || r.recibido > 0) && (
+                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${Math.abs(dif) < 0.01 ? "bg-green-100 text-green-800" : dif > 0 ? "bg-orange-100 text-orange-800" : "bg-blue-100 text-blue-800"}`}>
+                      {textoDiferencia(dif, true)}
+                    </span>
+                  )}
                 </button>
                 {abierto === p.id && (
                   <DetalleProveedor
@@ -241,6 +258,7 @@ function DetalleProveedor({ proveedor, pagos, entregas, productos, costos, onCam
                   <span>
                     {fechaTexto(p.fecha)}
                     {p.medio && <span className="text-marino/50"> · {p.medio}</span>}
+                    {p.controlado === false && <span className="text-marino/40"> · anterior</span>}
                   </span>
                   <span className="flex items-center gap-2">
                     <strong>{formatearPrecio(p.monto)}</strong>
