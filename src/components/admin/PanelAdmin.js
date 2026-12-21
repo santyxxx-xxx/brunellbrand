@@ -16,17 +16,17 @@ export function useRol() {
 }
 
 const MENU = [
+  { href: "/admin", texto: "Productos" },
+  { href: "/admin/compras", texto: "Compras de mercadería", soloAdmin: true },
   { href: "/admin/vender", texto: "＋ Vender", destacado: true },
   { href: "/admin/dashboard", texto: "Dashboard", soloAdmin: true },
+  { href: "/admin/finanzas", texto: "Caja y deudas", soloAdmin: true },
   { href: "/admin/pedidos", texto: "Pedidos" },
   { href: "/admin/reponer", texto: "Por reponer" },
   { href: "/admin/historial", texto: "Historial de ventas", soloAdmin: true },
   { href: "/admin/clientes", texto: "Clientes", soloAdmin: true },
-  { href: "/admin", texto: "Productos" },
   { href: "/admin/productos/nuevo", texto: "Nuevo producto" },
   { href: "/admin/categorias", texto: "Categorías" },
-  { href: "/admin/importar", texto: "Importar CSV" },
-  { href: "/admin/envios", texto: "Envíos" },
   { href: "/admin/paginas", texto: "Páginas legales" },
 ];
 

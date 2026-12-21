@@ -209,6 +209,29 @@ export default function Balance() {
         </div>
       </div>
 
+      {/* Resultado de Brunel: lo vendido frente a lo invertido en mercadería en el período */}
+      {(() => {
+        const resultado = n(r.ventas) - n(datos.gastos.compras_mercaderia);
+        const positivo = resultado >= 0;
+        return (
+          <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 ${positivo ? "bg-green-50" : "bg-red-50"}`}>
+            <div>
+              <p className="text-xs text-marino/60">Resultado de Brunel (ventas − compras de mercadería)</p>
+              <p className={`font-serif text-3xl ${positivo ? "text-green-800" : "text-red-700"}`}>{formatearPrecio(resultado)}</p>
+              <p className="text-xs text-marino/70">
+                {positivo
+                  ? "Lo vendido ya cubre lo invertido en mercadería."
+                  : `Faltan ${formatearPrecio(-resultado)} en ventas para recuperar lo invertido en mercadería.`}
+                {conNotas && " Solo 2026."}
+              </p>
+            </div>
+            <Link href="/admin/finanzas" className="text-xs underline underline-offset-4">
+              Ver caja y deudas
+            </Link>
+          </div>
+        );
+      })()}
+
       {/* Indicadores del período + inventario de hoy */}
       <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
