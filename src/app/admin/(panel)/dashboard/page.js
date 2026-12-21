@@ -145,7 +145,13 @@ export default function Balance() {
     PRESETS.find((p) => p.clave === preset)?.texto || `${fechaTexto(datos.desde)} – ${fechaTexto(datos.hasta)}`;
   const esMes = preset === "mes" || preset === "mes_pasado";
   const variosMeses = (datos.mensual || []).length > 1;
-  const prendasPeriodo = n(datos.empresa?.prendas);
+  // Meses del período que solo tienen el total anotado (2024–2025): suman a ventas y prendas
+  const notas = (datos.mensual || []).filter((m) => m.fuente === "notas");
+  const ventasNotas = notas.reduce((s, m) => s + n(m.ventas), 0);
+  const prendasNotas = notas.reduce((s, m) => s + n(m.prendas), 0);
+  const ventasPeriodo = n(r.ventas) + ventasNotas;
+  const prendasPeriodo = n(datos.empresa?.prendas) + prendasNotas;
+  const conNotas = notas.length > 0;
 
   return (
     <div className={`space-y-6 transition-opacity ${cargando ? "opacity-60" : ""}`}>
@@ -206,12 +212,24 @@ export default function Balance() {
       {/* Indicadores del período + inventario de hoy */}
       <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Indicador titulo="Ventas" valor={formatearPrecio(r.ventas)} detalle={`${r.n} ${r.n === 1 ? "venta" : "ventas"}`} />
-          <Indicador titulo="Utilidad" valor={formatearPrecio(r.utilidad)} />
-          <Indicador titulo="Margen" valor={margen(r.utilidad, r.ventas_con_costo) === null ? "—" : `${margen(r.utilidad, r.ventas_con_costo).toFixed(1)}%`} />
-          <Indicador titulo="Ticket promedio" valor={formatearPrecio(r.ticket)} />
+          <Indicador
+            titulo="Ventas"
+            valor={formatearPrecio(ventasPeriodo)}
+            detalle={conNotas ? `Incluye ${formatearPrecio(ventasNotas)} de 2024–2025` : `${r.n} ${r.n === 1 ? "venta" : "ventas"}`}
+          />
+          <Indicador titulo="Utilidad" valor={formatearPrecio(r.utilidad)} detalle={conNotas ? "Desde 2026 (antes no hay costos)" : null} />
+          <Indicador
+            titulo="Margen"
+            valor={margen(r.utilidad, r.ventas_con_costo) === null ? "—" : `${margen(r.utilidad, r.ventas_con_costo).toFixed(1)}%`}
+            detalle={conNotas ? "Desde 2026" : null}
+          />
+          <Indicador titulo="Ticket promedio" valor={formatearPrecio(r.ticket)} detalle={conNotas ? "Desde 2026" : null} />
           <Indicador titulo="Prendas vendidas" valor={prendasPeriodo.toLocaleString("es-EC")} />
-          <Indicador titulo="Compras de mercadería" valor={formatearPrecio(datos.gastos.compras_mercaderia)} />
+          <Indicador
+            titulo="Compras de mercadería"
+            valor={formatearPrecio(datos.gastos.compras_mercaderia)}
+            detalle={conNotas ? "Desde 2026 (antes no hay registro)" : null}
+          />
         </div>
         {datos.inventario && (
           <InventarioHoy inventario={datos.inventario} reponer={datos.reponer_pronto || []} />
@@ -260,7 +278,7 @@ export default function Balance() {
       )}
 
       {/* Por año */}
-      {(preset === "todo" || preset === "anio") && datos.anual?.length > 0 && (
+      {preset === "todo" && datos.anual?.length > 0 && (
         <Tarjeta titulo="Año por año">
           <PorAnio anios={datos.anual} />
         </Tarjeta>
@@ -289,15 +307,6 @@ export default function Balance() {
         </Tarjeta>
       )}
 
-      {/* Día a día */}
-      <Tarjeta titulo="Ventas y utilidad diarias">
-        <LineaDiaria
-          diario={datos.diario}
-          desde={datos.primera_venta && datos.primera_venta > datos.desde ? datos.primera_venta : datos.desde}
-          hasta={datos.hasta}
-        />
-      </Tarjeta>
-
       {/* Mes a mes (solo si el período tiene más de un mes) */}
       {variosMeses && (
         <Tarjeta titulo="Ventas y utilidad mensuales">
@@ -307,13 +316,10 @@ export default function Balance() {
 
       {/* Vendedores, métodos, estado, canal */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <Tarjeta titulo="Ventas por vendedor">
-          <Barras filas={datos.por_vendedor} conUtilidad />
-        </Tarjeta>
-        <Tarjeta titulo="Por método de pago">
+        <Tarjeta titulo="Método de pago">
           <Barras filas={datos.por_metodo} />
         </Tarjeta>
-        <Tarjeta titulo="Por canal">
+        <Tarjeta titulo="Canal">
           <Barras filas={datos.por_canal} />
         </Tarjeta>
       </div>
@@ -359,10 +365,16 @@ export default function Balance() {
       <div>
         <Tarjeta titulo="Compras de mercadería">
           <ComprasMensuales compras={datos.gastos.compras_mensual} />
-          <div className="mt-4 grid grid-cols-2 gap-3 text-xs text-marino/70">
-            <p>Gastos operativos: <strong className="text-marino">{formatearPrecio(datos.gastos.operativos)}</strong></p>
-            <p>Abonos a gastos: <strong className="text-marino">{formatearPrecio(datos.gastos.abonos)}</strong></p>
-          </div>
+          {(n(datos.gastos.operativos) > 0 || n(datos.gastos.abonos) > 0) && (
+            <div className="mt-4 grid grid-cols-2 gap-3 text-xs text-marino/70">
+              {n(datos.gastos.operativos) > 0 && (
+                <p>Otros gastos (envíos y similares): <strong className="text-marino">{formatearPrecio(datos.gastos.operativos)}</strong></p>
+              )}
+              {n(datos.gastos.abonos) > 0 && (
+                <p>Abonos a proveedores: <strong className="text-marino">{formatearPrecio(datos.gastos.abonos)}</strong></p>
+              )}
+            </div>
+          )}
         </Tarjeta>
       </div>
     </div>
