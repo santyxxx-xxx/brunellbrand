@@ -894,7 +894,7 @@ function GananciasVendedor({ ganancias, mensual, aporte }) {
             <div className="mt-3 space-y-0.5 text-xs">
               <div className="flex justify-between"><span>Ventas ({g.n})</span><span>{formatearPrecio(g.ventas)}</span></div>
               <div className="flex justify-between"><span>− Costo de las prendas</span><span>{formatearPrecio(g.costo)}</span></div>
-              <div className="flex justify-between"><span>− Aporte ({g.prendas} prendas × {formatearPrecio(aporte)})</span><span>{formatearPrecio(g.aporte)}</span></div>
+              <div className="flex justify-between"><span>− Aporte a Brunel ({g.prendas} prendas)</span><span>{formatearPrecio(g.aporte)}</span></div>
             </div>
             {g.sin_costo > 0 && <p className="mt-2 text-[11px] text-red-700">{g.sin_costo} ventas sin costo no se incluyen en la ganancia.</p>}
           </div>
@@ -928,7 +928,7 @@ function GananciasVendedor({ ganancias, mensual, aporte }) {
         </div>
       )}
       <p className="mt-3 text-[11px] text-marino/50">
-        Ganancia = venta (sin envío) − costo de las prendas − aporte a Brunel de {formatearPrecio(aporte)} por prenda.
+        Ganancia = venta (sin envío) − costo de las prendas − aporte a Brunel ({formatearPrecio(aporte)} por prenda; chaquetas y sacos de lana $10).
       </p>
     </>
   );
@@ -986,7 +986,10 @@ function Empresa({ empresa, mensual, aporte, onGuardarAporte }) {
       </p>
 
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-        <span>Aporte por prenda: <strong>{formatearPrecio(aporte)}</strong></span>
+        <span>
+          Aporte general por prenda: <strong>{formatearPrecio(aporte)}</strong>
+          <span className="text-marino/50"> · chaquetas y sacos de lana: $10 (se cambia en Categorías)</span>
+        </span>
         {editando ? (
           <>
             <input className="campo w-20 py-1" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} />

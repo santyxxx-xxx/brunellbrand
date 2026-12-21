@@ -15,9 +15,12 @@ export default function Categorias() {
     const supabase = obtenerClienteNavegador();
     let { data, error } = await supabase
       .from("categorias")
-      .select("id, nombre, slug, orden, imagen_url, parent_id, visible")
+      .select("id, nombre, slug, orden, imagen_url, parent_id, visible, aporte")
       .order("orden")
       .order("nombre");
+    if (error && /aporte/.test(error.message || "")) {
+      ({ data, error } = await supabase.from("categorias").select("id, nombre, slug, orden, imagen_url, parent_id, visible").order("orden").order("nombre"));
+    }
     if (error) {
       // Sin la columna "visible" (falta ejecutar supabase/fase5.sql)
       ({ data, error } = await supabase.from("categorias").select("id, nombre, slug, orden, imagen_url, parent_id").order("orden").order("nombre"));
@@ -140,6 +143,23 @@ export default function Categorias() {
                 onBlur={(e) => Number(e.target.value) !== c.orden && actualizar(c.id, { orden: Number(e.target.value) || 0 })}
               />
             </label>
+            {c.aporte !== undefined && !c.parent_id && (
+              <label className="flex items-center gap-1 text-xs" title="Aporte a Brunel por cada prenda vendida. Vacío = el general ($3).">
+                Aporte $
+                <input
+                  className="campo w-16 px-2 py-1 text-xs"
+                  inputMode="decimal"
+                  placeholder="3"
+                  defaultValue={c.aporte ?? ""}
+                  onBlur={(e) => {
+                    const texto = e.target.value.trim().replace(",", ".");
+                    const valor = texto === "" ? null : Number(texto);
+                    if (valor !== null && (!Number.isFinite(valor) || valor < 0)) return;
+                    if (valor !== (c.aporte === null ? null : Number(c.aporte))) actualizar(c.id, { aporte: valor });
+                  }}
+                />
+              </label>
+            )}
             {c.visible !== undefined && (
               <label className="flex items-center gap-1 text-xs" title="Si está apagado, sus prendas se venden solo desde el panel">
                 <input

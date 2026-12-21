@@ -64,10 +64,14 @@ export default function NuevaVenta() {
         .from("productos")
         .select("*, tallas:producto_tallas(talla, stock)")
         .order("nombre"),
-      supabase.from("categorias").select("id, nombre, parent_id, orden").order("orden"),
+      supabase.from("categorias").select("id, nombre, parent_id, orden, aporte").order("orden"),
     ]);
     let listaCats = cats.data;
-    if (cats.error) {
+    // Sin la columna "aporte" (falta la fase 11): se cargan sin ella
+    if (cats.error && /aporte/.test(cats.error.message || "")) {
+      const r = await supabase.from("categorias").select("id, nombre, parent_id, orden").order("orden");
+      listaCats = r.data;
+    } else if (cats.error) {
       const r = await supabase.from("categorias").select("id, nombre, orden").order("orden");
       listaCats = r.data;
     }
@@ -223,8 +227,15 @@ export default function NuevaVenta() {
           ? (() => {
               const sinCosto = lineas.some((l) => costos[l.productoId] === undefined);
               const costo = lineas.reduce((s, l) => s + (costos[l.productoId] || 0) * l.cantidad, 0);
-              const aporte = prendas * aporteUnit;
-              return { sinCosto, costo, aporte, ganancia: total - costo - aporte, aporteUnit };
+              // Aporte según la categoría (chaquetas y sacos $10; el resto, el general)
+              const aporteDe = (productoId) => {
+                const cat = categorias.find((c) => c.id === productos.find((p) => p.id === productoId)?.categoria_id);
+                const padre = cat?.parent_id ? categorias.find((c) => c.id === cat.parent_id) : null;
+                const valor = cat?.aporte ?? padre?.aporte;
+                return valor === null || valor === undefined ? aporteUnit : Number(valor);
+              };
+              const aporte = lineas.reduce((s, l) => s + aporteDe(l.productoId) * l.cantidad, 0);
+              return { sinCosto, costo, aporte, ganancia: total - costo - aporte };
             })()
           : null
       }
@@ -545,9 +556,9 @@ function PanelCobro({ lineas, cambiarLinea, metodo, setMetodo, entrega, setEntre
             <p className="text-marino/60">Hay prendas sin costo registrado; no se puede calcular la ganancia.</p>
           ) : (
             <>
-              <div className="flex justify-between"><span>Para la empresa (costo)</span><span>{formatearPrecio(reparto.costo)}</span></div>
+              <div className="flex justify-between"><span>Costo para Brunel</span><span>{formatearPrecio(reparto.costo)}</span></div>
               <div className="flex justify-between">
-                <span>Aporte a la empresa ({formatearPrecio(reparto.aporteUnit)} × prenda)</span>
+                <span>Aporte a Brunel</span>
                 <span>{formatearPrecio(reparto.aporte)}</span>
               </div>
               <div className={`mt-1 flex justify-between border-t border-marino/10 pt-1 text-sm font-semibold ${reparto.ganancia < 0 ? "text-red-700" : ""}`}>
