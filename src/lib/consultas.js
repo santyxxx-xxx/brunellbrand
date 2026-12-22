@@ -1,5 +1,8 @@
 import { obtenerClientePublico } from "@/lib/supabase/publico";
-import { agruparModelos } from "@/lib/utilidades";
+import { agruparModelos, stockTotal } from "@/lib/utilidades";
+
+// En la web solo se muestran prendas con stock
+const conStock = (modelos) => modelos.filter((m) => stockTotal(m.tallas) > 0);
 
 // Campos que usan las tarjetas y la página de producto
 const CAMPOS_PRODUCTO = `
@@ -48,19 +51,19 @@ export async function obtenerDestacados(limite = 8) {
   const supabase = obtenerClientePublico();
   if (!supabase) return [];
   let { data, error } = await conCampos((campos) =>
-    supabase.from("productos").select(campos).eq("destacado", true).order("creado_en", { ascending: false }).limit(limite * 3)
+    supabase.from("productos").select(campos).eq("destacado", true).order("creado_en", { ascending: false }).limit(limite * 6)
   );
   registrarError("obtenerDestacados", error);
 
   // Si aún no hay destacados, muestra los más recientes
   if (!error && (!data || data.length === 0)) {
     const respuesta = await conCampos((campos) =>
-      supabase.from("productos").select(campos).order("creado_en", { ascending: false }).limit(limite * 3)
+      supabase.from("productos").select(campos).order("creado_en", { ascending: false }).limit(limite * 6)
     );
     registrarError("obtenerDestacados (recientes)", respuesta.error);
     data = respuesta.data;
   }
-  return agruparModelos(data || []).slice(0, limite);
+  return conStock(agruparModelos(data || [])).slice(0, limite);
 }
 
 export async function obtenerProductos({ categoria, talla, orden } = {}) {
@@ -102,7 +105,7 @@ export async function obtenerProductos({ categoria, talla, orden } = {}) {
   });
   registrarError("obtenerProductos", error);
   // Un solo modelo por prenda (Oxford y Casual juntos)
-  return agruparModelos(data || []);
+  return conStock(agruparModelos(data || []));
 }
 
 export async function obtenerProductoPorSlug(slug) {
@@ -116,7 +119,10 @@ export async function obtenerProductoPorSlug(slug) {
   if (data.grupo) {
     const r = await conCampos((campos) => supabase.from("productos").select(campos).eq("grupo", data.grupo).order("creado_en"));
     registrarError("obtenerProductoPorSlug (variantes)", r.error);
-    if (r.data?.length) variantes = r.data;
+    // Solo las versiones con stock (si ninguna tiene, se muestra la prenda como agotada)
+    const disponibles = (r.data || []).filter((v) => stockTotal(v.tallas) > 0);
+    if (disponibles.length) variantes = disponibles;
+    else if (r.data?.length) variantes = r.data;
   }
   return { ...data, variantes };
 }
