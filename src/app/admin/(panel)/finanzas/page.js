@@ -13,7 +13,6 @@ export default function Finanzas() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
   const [nuevoPrestamo, setNuevoPrestamo] = useState(false);
-  const [nuevoGasto, setNuevoGasto] = useState(false);
   const [editarInicio, setEditarInicio] = useState(false);
 
   async function cargar() {
@@ -76,13 +75,9 @@ export default function Finanzas() {
           />
         )}
         <dl className="mt-3 space-y-1.5 text-sm">
-          <Fila texto="Plata con la que se empezó" valor={datos.saldo_inicial} />
           <Fila texto="+ Costo recuperado de las ventas" valor={datos.costo_recuperado} />
           <Fila texto="+ Aportes a Brunel" valor={datos.aportes} />
-          <Fila texto="+ Préstamos recibidos" valor={datos.prestamos_recibidos} />
           <Fila texto="− Compras de mercadería" valor={-n(datos.compras)} />
-          <Fila texto="− Gastos (envíos, salidas, otros)" valor={-n(datos.gastos)} />
-          <Fila texto="− Pagos de deuda" valor={-n(datos.pagos_deuda)} />
           <div className="flex justify-between border-t border-marino/10 pt-2 font-semibold">
             <dt>= Plata para reinvertir</dt>
             <dd className={caja >= 0 ? "text-green-800" : "text-red-700"}>{formatearPrecio(caja)}</dd>
@@ -90,58 +85,8 @@ export default function Finanzas() {
         </dl>
         {caja < 0 && (
           <p className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-800">
-            Sale en negativo porque se compró más mercadería de la que han devuelto las ventas. Si esas compras se hicieron con
-            un préstamo, regístralo abajo; si había plata guardada antes, ponla en “cambiar punto de partida”.
+            Sale en negativo porque se compró más mercadería de la que han devuelto las ventas desde la fecha de inicio.
           </p>
-        )}
-      </section>
-
-      {/* Gastos que salen de la caja */}
-      <section className="rounded-2xl bg-white p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="font-serif text-xl">Gastos</h2>
-          <button type="button" onClick={() => setNuevoGasto((v) => !v)} className="btn-ocre px-4 py-2 text-xs">
-            + Gasto
-          </button>
-        </div>
-        <p className="mt-1 text-xs text-marino/60">
-          Envíos, salidas y todo lo que se paga con la plata de Brunel. Las compras de ropa van en Compras de mercadería.
-        </p>
-        {nuevoGasto && (
-          <FormGasto
-            onListo={() => {
-              setNuevoGasto(false);
-              cargar();
-            }}
-          />
-        )}
-        {(datos.gastos_lista || []).length > 0 && (
-          <ul className="mt-3 divide-y divide-marino/10 rounded-lg bg-hueso/60 text-sm">
-            {datos.gastos_lista.map((g) => (
-              <li key={g.id} className="flex items-center justify-between gap-2 px-3 py-2">
-                <span>
-                  {g.concepto}
-                  <span className="text-xs text-marino/50"> · {fechaTexto(g.fecha)}</span>
-                </span>
-                <span className="flex items-center gap-2">
-                  <strong>{formatearPrecio(g.monto)}</strong>
-                  <button
-                    type="button"
-                    className="text-red-700"
-                    aria-label="Borrar gasto"
-                    onClick={async () => {
-                      if (!confirm("¿Borrar este gasto?")) return;
-                      const { error } = await obtenerClienteNavegador().from("gastos_caja").delete().eq("id", g.id);
-                      if (error) setError(error.message);
-                      cargar();
-                    }}
-                  >
-                    ✕
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ul>
         )}
       </section>
 
@@ -150,7 +95,7 @@ export default function Finanzas() {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-serif text-xl">Préstamos</h2>
-            <p className="text-xs text-marino/60">Solo plata que alguien le prestó a Brunel.</p>
+            <p className="text-xs text-marino/60">Control de deudas. No suma ni resta de la plata para reinvertir.</p>
           </div>
           <button type="button" onClick={() => setNuevoPrestamo((v) => !v)} className="btn-ocre px-4 py-2 text-xs">
             + Préstamo
@@ -223,7 +168,6 @@ function Prestamo({ prestamo: p, caja, onCambio }) {
           <p className="font-medium">{p.prestamista}</p>
           <p className="text-xs text-marino/60">
             Prestó {formatearPrecio(p.monto)} el {fechaTexto(p.fecha)}
-            {p.entra_caja === false && " · no suma a la caja"}
             {p.nota ? ` · ${p.nota}` : ""}
           </p>
         </div>
@@ -254,9 +198,6 @@ function Prestamo({ prestamo: p, caja, onCambio }) {
               <button type="button" onClick={() => setPagando(false)} className="text-xs underline">
                 Cancelar
               </button>
-              <span className="text-[11px] text-marino/60">
-                Disponible para reinvertir: {formatearPrecio(Math.max(0, caja))}
-              </span>
             </form>
           ) : (
             <button type="button" onClick={() => setPagando(true)} className="btn-marino px-4 py-2 text-xs">
@@ -284,37 +225,11 @@ function Prestamo({ prestamo: p, caja, onCambio }) {
   );
 }
 
-function FormGasto({ onListo }) {
-  const [concepto, setConcepto] = useState("");
-  const [monto, setMonto] = useState("");
-  const [fecha, setFecha] = useState(hoyIso());
-  const [mensaje, setMensaje] = useState("");
-  async function guardar(e) {
-    e.preventDefault();
-    const valor = Number(String(monto).replace(",", "."));
-    if (!concepto.trim()) return setMensaje("Escribe en qué se gastó.");
-    if (!Number.isFinite(valor) || valor <= 0) return setMensaje("Escribe el monto.");
-    const { error } = await obtenerClienteNavegador().from("gastos_caja").insert({ concepto: concepto.trim(), monto: valor, fecha });
-    if (error) return setMensaje(error.message);
-    onListo();
-  }
-  return (
-    <form onSubmit={guardar} className="mt-3 grid gap-2 rounded-xl bg-hueso/60 p-3 sm:grid-cols-[2fr_1fr_1fr_auto]">
-      <input className="campo py-2" placeholder="¿En qué se gastó? (ej. envío Servientrega)" value={concepto} onChange={(e) => setConcepto(e.target.value)} autoFocus />
-      <input className="campo py-2" inputMode="decimal" placeholder="Monto $" value={monto} onChange={(e) => setMonto(e.target.value)} />
-      <input type="date" className="campo py-2" value={fecha} onChange={(e) => setFecha(e.target.value)} />
-      <button type="submit" className="btn-marino px-4 py-2 text-xs">Guardar</button>
-      {mensaje && <span className="text-xs text-red-700 sm:col-span-4">{mensaje}</span>}
-    </form>
-  );
-}
-
 function FormPrestamo({ onListo }) {
   const [prestamista, setPrestamista] = useState("");
   const [monto, setMonto] = useState("");
   const [fecha, setFecha] = useState(hoyIso());
   const [nota, setNota] = useState("");
-  const [entraCaja, setEntraCaja] = useState(true);
   const [mensaje, setMensaje] = useState("");
   async function guardar(e) {
     e.preventDefault();
@@ -323,7 +238,7 @@ function FormPrestamo({ onListo }) {
     if (!Number.isFinite(valor) || valor <= 0) return setMensaje("Escribe el monto.");
     const { error } = await obtenerClienteNavegador()
       .from("prestamos")
-      .insert({ prestamista: prestamista.trim(), monto: valor, fecha, nota: nota.trim() || null, entra_caja: entraCaja });
+      .insert({ prestamista: prestamista.trim(), monto: valor, fecha, nota: nota.trim() || null, entra_caja: false });
     if (error) return setMensaje(error.message);
     onListo();
   }
@@ -333,13 +248,6 @@ function FormPrestamo({ onListo }) {
       <input className="campo py-2" inputMode="decimal" placeholder="Monto $" value={monto} onChange={(e) => setMonto(e.target.value)} />
       <input type="date" className="campo py-2" value={fecha} onChange={(e) => setFecha(e.target.value)} />
       <input className="campo py-2" placeholder="Nota (opcional)" value={nota} onChange={(e) => setNota(e.target.value)} />
-      <label className="flex items-start gap-2 text-xs sm:col-span-2">
-        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-ocre" checked={entraCaja} onChange={(e) => setEntraCaja(e.target.checked)} />
-        <span>
-          Suma a la plata para reinvertir
-          <span className="block text-marino/50">Desmárcalo si esa plata ya se gastó antes (por ejemplo, en una compra ya registrada).</span>
-        </span>
-      </label>
       <div className="flex items-center gap-3 sm:col-span-2">
         <button type="submit" className="btn-marino px-5 py-2 text-xs">Guardar préstamo</button>
         {mensaje && <span className="text-xs text-red-700">{mensaje}</span>}
@@ -350,15 +258,12 @@ function FormPrestamo({ onListo }) {
 
 function FormInicio({ inicio, monto, onListo }) {
   const [fecha, setFecha] = useState(inicio);
-  const [valor, setValor] = useState(String(n(monto)));
   const [mensaje, setMensaje] = useState("");
   async function guardar(e) {
     e.preventDefault();
-    const num = Number(String(valor).replace(",", "."));
-    if (!Number.isFinite(num)) return setMensaje("Monto inválido.");
     const { error } = await obtenerClienteNavegador()
       .from("configuracion")
-      .upsert({ clave: "caja_inicio", valor: { fecha, monto: num } });
+      .upsert({ clave: "caja_inicio", valor: { fecha, monto: 0 } });
     if (error) return setMensaje(error.message);
     onListo();
   }
@@ -367,10 +272,6 @@ function FormInicio({ inicio, monto, onListo }) {
       <label>
         Desde
         <input type="date" className="campo mt-1 py-2" value={fecha} onChange={(e) => setFecha(e.target.value)} />
-      </label>
-      <label>
-        Plata que había ese día $
-        <input className="campo mt-1 w-32 py-2" inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} />
       </label>
       <button type="submit" className="btn-marino px-4 py-2 text-xs">Guardar</button>
       {mensaje && <span className="text-red-700">{mensaje}</span>}
