@@ -13,6 +13,7 @@ export default function Finanzas() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
   const [nuevoPrestamo, setNuevoPrestamo] = useState(false);
+  const [nuevoGasto, setNuevoGasto] = useState(false);
   const [editarInicio, setEditarInicio] = useState(false);
 
   async function cargar() {
@@ -80,6 +81,7 @@ export default function Finanzas() {
           <Fila texto="+ Aportes a Brunel" valor={datos.aportes} />
           <Fila texto="+ Préstamos recibidos" valor={datos.prestamos_recibidos} />
           <Fila texto="− Compras de mercadería" valor={-n(datos.compras)} />
+          <Fila texto="− Gastos (envíos, salidas, otros)" valor={-n(datos.gastos)} />
           <Fila texto="− Pagos de deuda" valor={-n(datos.pagos_deuda)} />
           <div className="flex justify-between border-t border-marino/10 pt-2 font-semibold">
             <dt>= Plata para reinvertir</dt>
@@ -94,10 +96,62 @@ export default function Finanzas() {
         )}
       </section>
 
+      {/* Gastos que salen de la caja */}
+      <section className="rounded-2xl bg-white p-5">
+        <div className="flex items-center justify-between">
+          <h2 className="font-serif text-xl">Gastos</h2>
+          <button type="button" onClick={() => setNuevoGasto((v) => !v)} className="btn-ocre px-4 py-2 text-xs">
+            + Gasto
+          </button>
+        </div>
+        <p className="mt-1 text-xs text-marino/60">
+          Envíos, salidas y todo lo que se paga con la plata de Brunel. Las compras de ropa van en Compras de mercadería.
+        </p>
+        {nuevoGasto && (
+          <FormGasto
+            onListo={() => {
+              setNuevoGasto(false);
+              cargar();
+            }}
+          />
+        )}
+        {(datos.gastos_lista || []).length > 0 && (
+          <ul className="mt-3 divide-y divide-marino/10 rounded-lg bg-hueso/60 text-sm">
+            {datos.gastos_lista.map((g) => (
+              <li key={g.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                <span>
+                  {g.concepto}
+                  <span className="text-xs text-marino/50"> · {fechaTexto(g.fecha)}</span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <strong>{formatearPrecio(g.monto)}</strong>
+                  <button
+                    type="button"
+                    className="text-red-700"
+                    aria-label="Borrar gasto"
+                    onClick={async () => {
+                      if (!confirm("¿Borrar este gasto?")) return;
+                      const { error } = await obtenerClienteNavegador().from("gastos_caja").delete().eq("id", g.id);
+                      if (error) setError(error.message);
+                      cargar();
+                    }}
+                  >
+                    ✕
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {/* Préstamos */}
       <section className="rounded-2xl bg-white p-5">
         <div className="flex items-center justify-between">
-          <h2 className="font-serif text-xl">Préstamos</h2>
+          <div>
+            <h2 className="font-serif text-xl">Préstamos</h2>
+            <p className="text-xs text-marino/60">Solo plata que alguien le prestó a Brunel.</p>
+          </div>
           <button type="button" onClick={() => setNuevoPrestamo((v) => !v)} className="btn-ocre px-4 py-2 text-xs">
             + Préstamo
           </button>
@@ -227,6 +281,31 @@ function Prestamo({ prestamo: p, caja, onCambio }) {
         </ul>
       )}
     </li>
+  );
+}
+
+function FormGasto({ onListo }) {
+  const [concepto, setConcepto] = useState("");
+  const [monto, setMonto] = useState("");
+  const [fecha, setFecha] = useState(hoyIso());
+  const [mensaje, setMensaje] = useState("");
+  async function guardar(e) {
+    e.preventDefault();
+    const valor = Number(String(monto).replace(",", "."));
+    if (!concepto.trim()) return setMensaje("Escribe en qué se gastó.");
+    if (!Number.isFinite(valor) || valor <= 0) return setMensaje("Escribe el monto.");
+    const { error } = await obtenerClienteNavegador().from("gastos_caja").insert({ concepto: concepto.trim(), monto: valor, fecha });
+    if (error) return setMensaje(error.message);
+    onListo();
+  }
+  return (
+    <form onSubmit={guardar} className="mt-3 grid gap-2 rounded-xl bg-hueso/60 p-3 sm:grid-cols-[2fr_1fr_1fr_auto]">
+      <input className="campo py-2" placeholder="¿En qué se gastó? (ej. envío Servientrega)" value={concepto} onChange={(e) => setConcepto(e.target.value)} autoFocus />
+      <input className="campo py-2" inputMode="decimal" placeholder="Monto $" value={monto} onChange={(e) => setMonto(e.target.value)} />
+      <input type="date" className="campo py-2" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+      <button type="submit" className="btn-marino px-4 py-2 text-xs">Guardar</button>
+      {mensaje && <span className="text-xs text-red-700 sm:col-span-4">{mensaje}</span>}
+    </form>
   );
 }
 
