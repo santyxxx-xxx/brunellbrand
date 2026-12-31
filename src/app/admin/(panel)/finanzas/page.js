@@ -13,6 +13,7 @@ export default function Finanzas() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
   const [nuevoPrestamo, setNuevoPrestamo] = useState(false);
+  const [nuevoRetiro, setNuevoRetiro] = useState(false);
   const [editarInicio, setEditarInicio] = useState(false);
 
   async function cargar() {
@@ -78,6 +79,7 @@ export default function Finanzas() {
           <Fila texto="+ Costo recuperado de las ventas" valor={datos.costo_recuperado} />
           <Fila texto="+ Aportes a Brunel" valor={datos.aportes} />
           <Fila texto="− Compras de mercadería" valor={-n(datos.compras)} />
+          <Fila texto="− Plata restada a mano" valor={-n(datos.retiros)} />
           <div className="flex justify-between border-t border-marino/10 pt-2 font-semibold">
             <dt>= Plata para reinvertir</dt>
             <dd className={caja >= 0 ? "text-green-800" : "text-red-700"}>{formatearPrecio(caja)}</dd>
@@ -87,6 +89,53 @@ export default function Finanzas() {
           <p className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-800">
             Sale en negativo porque se compró más mercadería de la que han devuelto las ventas desde la fecha de inicio.
           </p>
+        )}
+      </section>
+
+      {/* Plata restada a mano */}
+      <section className="rounded-2xl bg-white p-5">
+        <div className="flex items-center justify-between">
+          <h2 className="font-serif text-xl">Restar plata</h2>
+          <button type="button" onClick={() => setNuevoRetiro((v) => !v)} className="btn-ocre px-4 py-2 text-xs">
+            − Restar
+          </button>
+        </div>
+        <p className="mt-1 text-xs text-marino/60">Para sacar plata de lo que hay para reinvertir.</p>
+        {nuevoRetiro && (
+          <FormRetiro
+            onListo={() => {
+              setNuevoRetiro(false);
+              cargar();
+            }}
+          />
+        )}
+        {(datos.retiros_lista || []).length > 0 && (
+          <ul className="mt-3 divide-y divide-marino/10 rounded-lg bg-hueso/60 text-sm">
+            {datos.retiros_lista.map((g) => (
+              <li key={g.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                <span>
+                  {g.motivo || "Sin motivo"}
+                  <span className="text-xs text-marino/50"> · {fechaTexto(g.fecha)}</span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <strong>−{formatearPrecio(g.monto)}</strong>
+                  <button
+                    type="button"
+                    className="text-red-700"
+                    aria-label="Borrar"
+                    onClick={async () => {
+                      if (!confirm("¿Borrar este registro? La plata vuelve a sumarse.")) return;
+                      const { error } = await obtenerClienteNavegador().from("caja_retiros").delete().eq("id", g.id);
+                      if (error) setError(error.message);
+                      cargar();
+                    }}
+                  >
+                    ✕
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
@@ -222,6 +271,30 @@ function Prestamo({ prestamo: p, caja, onCambio }) {
         </ul>
       )}
     </li>
+  );
+}
+
+function FormRetiro({ onListo }) {
+  const [monto, setMonto] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [fecha, setFecha] = useState(hoyIso());
+  const [mensaje, setMensaje] = useState("");
+  async function guardar(e) {
+    e.preventDefault();
+    const valor = Number(String(monto).replace(",", "."));
+    if (!Number.isFinite(valor) || valor <= 0) return setMensaje("Escribe el monto.");
+    const { error } = await obtenerClienteNavegador().from("caja_retiros").insert({ monto: valor, motivo: motivo.trim() || null, fecha });
+    if (error) return setMensaje(error.message);
+    onListo();
+  }
+  return (
+    <form onSubmit={guardar} className="mt-3 grid gap-2 rounded-xl bg-hueso/60 p-3 sm:grid-cols-[1fr_2fr_1fr_auto]">
+      <input className="campo py-2" inputMode="decimal" placeholder="Monto $" value={monto} onChange={(e) => setMonto(e.target.value)} autoFocus />
+      <input className="campo py-2" placeholder="Motivo (opcional)" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+      <input type="date" className="campo py-2" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+      <button type="submit" className="btn-marino px-4 py-2 text-xs">Restar</button>
+      {mensaje && <span className="text-xs text-red-700 sm:col-span-4">{mensaje}</span>}
+    </form>
   );
 }
 
