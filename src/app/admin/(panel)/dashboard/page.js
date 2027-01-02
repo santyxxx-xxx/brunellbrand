@@ -4,6 +4,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { obtenerClienteNavegador } from "@/lib/supabase/cliente";
 import { formatearPrecio } from "@/lib/utilidades";
+import {
+  AGRUPACIONES,
+  BrunelBarras,
+  ComparativoMoM,
+  ComparativoYoY,
+  ComprasMercaderia,
+  TarjetaConPeriodo,
+  VendedoresBarras,
+  agruparMeses,
+  useVentasCategoria,
+} from "./piezas";
 
 // Paleta categórica validada (orden fijo; el color sigue a la entidad, no al ranking)
 const PALETA = ["#3B5BA5", "#B07F1F", "#7A4FB0", "#C0573A"];
@@ -16,6 +27,7 @@ const NOMBRES = {
   payphone: "PayPhone",
   efectivo: "Efectivo",
   tarjeta: "Tarjeta",
+  payphone_tarjeta: "PayPhone / tarjeta",
   pagado: "Pagado",
   por_cobrar: "Por cobrar",
   historico: "Historial (Treinta)",
@@ -24,6 +36,18 @@ const NOMBRES = {
 };
 
 const n = (v) => Number(v) || 0;
+// PayPhone y tarjeta son el mismo medio: se suman en una sola fila
+function unirMetodos(filas) {
+  const mapa = new Map();
+  for (const f of filas || []) {
+    const clave = f.nombre === "tarjeta" || f.nombre === "payphone" ? "payphone_tarjeta" : f.nombre;
+    const x = mapa.get(clave) || { nombre: clave, ventas: 0, n: 0 };
+    x.ventas += n(f.ventas);
+    x.n += n(f.n);
+    mapa.set(clave, x);
+  }
+  return [...mapa.values()].sort((a, b) => b.ventas - a.ventas);
+}
 const pct = (a, b) => (n(b) > 0 ? ((n(a) - n(b)) / n(b)) * 100 : null);
 const margen = (u, v) => (u === null || u === undefined ? null : n(v) > 0 ? (n(u) / n(v)) * 100 : null);
 const sinDato = (v) => v === null || v === undefined;
@@ -50,6 +74,8 @@ function rangoPreset(clave) {
   if (clave === "mes_pasado") {
     return { desde: iso(new Date(h.getFullYear(), h.getMonth() - 1, 1, 12)), hasta: iso(new Date(h.getFullYear(), h.getMonth(), 0, 12)) };
   }
+  if (clave === "trimestre") return { desde: iso(new Date(h.getFullYear(), Math.floor(h.getMonth() / 3) * 3, 1, 12)), hasta: iso(h) };
+  if (clave === "semestre") return { desde: iso(new Date(h.getFullYear(), h.getMonth() < 6 ? 0 : 6, 1, 12)), hasta: iso(h) };
   if (clave === "3m") return { desde: iso(new Date(h.getFullYear(), h.getMonth() - 2, 1, 12)), hasta: iso(h) };
   if (clave === "anio") return { desde: iso(new Date(h.getFullYear(), 0, 1, 12)), hasta: iso(h) };
   return { desde: null, hasta: null }; // todo
@@ -74,7 +100,8 @@ function correr(rango, { dias = 0, meses = 0, anios = 0 }) {
 function rangoAnterior(preset, rango) {
   if (!rango.desde || !rango.hasta) return null;
   if (preset === "mes" || preset === "mes_pasado") return correr(rango, { meses: 1 });
-  if (preset === "3m") return correr(rango, { meses: 3 });
+  if (preset === "3m" || preset === "trimestre") return correr(rango, { meses: 3 });
+  if (preset === "semestre") return correr(rango, { meses: 6 });
   if (preset === "anio") return correr(rango, { anios: 1 });
   const dias = Math.round((new Date(rango.hasta) - new Date(rango.desde)) / 86400000) + 1;
   return correr(rango, { dias });
@@ -91,6 +118,8 @@ const PRESETS = [
   { clave: "semana", texto: "Semana" },
   { clave: "mes", texto: "Este mes" },
   { clave: "mes_pasado", texto: "Mes pasado" },
+  { clave: "trimestre", texto: "Trimestre" },
+  { clave: "semestre", texto: "Semestre" },
   { clave: "3m", texto: "3 meses" },
   { clave: "anio", texto: "Este año" },
   { clave: "todo", texto: "Todo" },
@@ -106,6 +135,8 @@ export default function Balance() {
   const [categoriasRent, setCategoriasRent] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
+  const [agrupar, setAgrupar] = useState("mes");
+  const porCategoria = useVentasCategoria(vendedor);
 
   useEffect(() => {
     let vigente = true;
@@ -325,6 +356,18 @@ export default function Balance() {
         </Tarjeta>
       )}
 
+      {/* Comparativos por categoría */}
+      {porCategoria && (
+        <>
+          <Tarjeta titulo="Comparativo Month over Month">
+            <ComparativoMoM key={`mom-${vendedor}`} datos={porCategoria} />
+          </Tarjeta>
+          <Tarjeta titulo="Comparativo Year over Year">
+            <ComparativoYoY key={`yoy-${vendedor}`} datos={porCategoria} />
+          </Tarjeta>
+        </>
+      )}
+
       {/* Ventas por categoría */}
       {categoriasRent.some((c) => n(c.ventas) > 0) && (
         <Tarjeta titulo="Ventas por categoría">
@@ -332,17 +375,11 @@ export default function Balance() {
         </Tarjeta>
       )}
 
-      {/* Por año */}
-      {preset === "todo" && datos.anual?.length > 0 && (
-        <Tarjeta titulo="Año por año">
-          <PorAnio anios={datos.anual} />
-        </Tarjeta>
-      )}
 
       {/* Ganancia de cada uno */}
       {esNegocio && datos.ganancias && (
-        <Tarjeta titulo="Ganancia por vendedor">
-          <GananciasVendedor ganancias={datos.ganancias} mensual={datos.ganancias_mensual} aporte={datos.aporte_por_prenda} />
+        <Tarjeta titulo="Ventas y ganancia por vendedor">
+          <VendedoresBarras ganancias={datos.ganancias} mensual={datos.ganancias_mensual} aporte={datos.aporte_por_prenda} />
         </Tarjeta>
       )}
 
@@ -359,81 +396,82 @@ export default function Balance() {
               return error;
             }}
           />
+          <BrunelBarras empresaMensual={datos.empresa_mensual || []} mensual={datos.mensual} />
         </Tarjeta>
       )}
 
       {/* Mes a mes (solo si el período tiene más de un mes) */}
       {variosMeses && (
-        <Tarjeta titulo="Ventas y utilidad mensuales">
-          <BarrasMensuales meses={datos.mensual} />
+        <Tarjeta
+          titulo="Ventas y utilidad"
+          accion={
+            <div className="flex rounded-full bg-hueso p-0.5 text-xs">
+              {AGRUPACIONES.map((a) => (
+                <button
+                  key={a.clave}
+                  type="button"
+                  onClick={() => setAgrupar(a.clave)}
+                  className={`rounded-full px-3 py-1 ${agrupar === a.clave ? "bg-marino text-white" : ""}`}
+                >
+                  {a.texto}
+                </button>
+              ))}
+            </div>
+          }
+        >
+          <BarrasMensuales meses={agruparMeses(datos.mensual, agrupar)} />
         </Tarjeta>
       )}
 
       {/* Vendedores, métodos, estado, canal */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Tarjeta titulo="Método de pago">
-          <Barras filas={datos.por_metodo} />
+          <Barras filas={unirMetodos(datos.por_metodo)} />
         </Tarjeta>
         <Tarjeta titulo="Canal">
           <Barras filas={datos.por_canal} />
         </Tarjeta>
       </div>
 
-      {/* Días de la semana y clientes */}
+      {/* Días de la semana y clientes (cada tarjeta con su propio período) */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <Tarjeta titulo="Mejores días de la semana">
-          <DiasSemana dias={datos.dias_semana} />
-        </Tarjeta>
-        <Tarjeta titulo="Mejores clientes">
-          {datos.clientes.length === 0 ? (
-            <Vacio />
-          ) : (
-            <ol className="divide-y divide-marino/10 text-sm">
-              {datos.clientes.map((c, i) => (
-                <li key={c.nombre + i} className="flex items-center justify-between gap-3 py-2">
-                  <span className="min-w-0">
-                    <span className="mr-2 text-xs text-marino/40">{i + 1}.</span>
-                    {c.nombre}
-                    <span className="block pl-5 text-[11px] text-marino/50">
-                      {c.compras} {c.compras === 1 ? "compra" : "compras"} · última {fechaTexto(c.ultima)}
+        <TarjetaConPeriodo titulo="Mejores días de la semana" vendedor={vendedor} datosGlobal={datos}>
+          {(d) => <DiasSemana dias={d.dias_semana} />}
+        </TarjetaConPeriodo>
+        <TarjetaConPeriodo titulo="Mejores clientes" vendedor={vendedor} datosGlobal={datos}>
+          {(d) =>
+            d.clientes.length === 0 ? (
+              <Vacio />
+            ) : (
+              <ol className="divide-y divide-marino/10 text-sm">
+                {d.clientes.map((c, i) => (
+                  <li key={c.nombre + i} className="flex items-center justify-between gap-3 py-2">
+                    <span className="min-w-0">
+                      <span className="mr-2 text-xs text-marino/40">{i + 1}.</span>
+                      {c.nombre}
+                      <span className="block pl-5 text-[11px] text-marino/50">
+                        {c.compras} {c.compras === 1 ? "compra" : "compras"} · última {fechaTexto(c.ultima)}
+                      </span>
                     </span>
-                  </span>
-                  <strong className="shrink-0">{formatearPrecio(c.ventas)}</strong>
-                </li>
-              ))}
-            </ol>
-          )}
-        </Tarjeta>
+                    <strong className="shrink-0">{formatearPrecio(c.ventas)}</strong>
+                  </li>
+                ))}
+              </ol>
+            )
+          }
+        </TarjetaConPeriodo>
       </div>
 
       {/* Prendas */}
-      <Tarjeta titulo="Prendas">
-        <TablaPrendas vendidas={datos.prendas_vendidas} rentables={datos.prendas_rentables} />
-      </Tarjeta>
+      <TarjetaConPeriodo titulo="Prendas" vendedor={vendedor} datosGlobal={datos}>
+        {(d) => <TablaPrendas vendidas={d.prendas_vendidas} rentables={d.prendas_rentables} />}
+      </TarjetaConPeriodo>
 
-      {variosMeses && (
-        <Tarjeta titulo="Prendas más vendidas por mes (unidades)">
-          <PrendasMensual filas={datos.prendas_mensual} />
-        </Tarjeta>
-      )}
+      <TarjetaConPeriodo titulo="Prendas más vendidas por mes (unidades)" vendedor={vendedor} datosGlobal={datos}>
+        {(d) => <PrendasMensual filas={d.prendas_mensual} />}
+      </TarjetaConPeriodo>
 
-      {esNegocio && (
-      <div>
-        <Tarjeta titulo="Compras de mercadería">
-          <ComprasMensuales compras={datos.gastos.compras_mensual} />
-          {(n(datos.gastos.operativos) > 0 || n(datos.gastos.abonos) > 0) && (
-            <div className="mt-4 grid grid-cols-2 gap-3 text-xs text-marino/70">
-              {n(datos.gastos.operativos) > 0 && (
-                <p>Otros gastos (envíos y similares): <strong className="text-marino">{formatearPrecio(datos.gastos.operativos)}</strong></p>
-              )}
-              {n(datos.gastos.abonos) > 0 && (
-                <p>Abonos a proveedores: <strong className="text-marino">{formatearPrecio(datos.gastos.abonos)}</strong></p>
-              )}
-            </div>
-          )}
-        </Tarjeta>
-      </div>
-      )}
+      {esNegocio && <ComprasMercaderia />}
     </div>
   );
 }
@@ -568,44 +606,6 @@ function Cambio({ valor }) {
   );
 }
 
-function PorAnio({ anios }) {
-  const max = Math.max(1, ...anios.map((a) => n(a.ventas)));
-  const anioActual = new Date().getFullYear();
-  return (
-    <div className="space-y-3">
-      {anios.map((a, i) => {
-        const crec = i > 0 ? pct(a.ventas, anios[i - 1].ventas) : null;
-        return (
-          <div key={a.anio}>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-              <span className="font-semibold">
-                {a.anio}
-                {a.anio === anioActual && <span className="ml-1 text-xs font-normal text-marino/50">(en curso)</span>}
-              </span>
-              <span>
-                <strong>{formatearPrecio(a.ventas)}</strong>
-                {i > 0 && (
-                  <span className="ml-2 text-xs">
-                    <Cambio valor={crec} />
-                  </span>
-                )}
-              </span>
-            </div>
-            <div className="mt-1 h-3 overflow-hidden rounded-full bg-hueso">
-              <div className="h-full rounded-full" style={{ width: `${(n(a.ventas) / max) * 100}%`, background: C_VENTAS }} />
-            </div>
-            <p className="mt-1 text-[11px] text-marino/60">
-              {n(a.prendas)} prendas · promedio {formatearPrecio(n(a.ventas) / Math.max(1, n(a.meses)))} al mes
-              {sinDato(a.utilidad) ? "" : ` · utilidad ${formatearPrecio(a.utilidad)}`}
-              {a.con_notas ? " · de las notas (solo totales)" : ""}
-            </p>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 function BloqueMes({ titulo, datos }) {
   return (
     <div className="rounded-xl bg-hueso p-3">
@@ -699,6 +699,7 @@ function LineaDiaria({ diario, desde, hasta }) {
 }
 
 function BarrasMensuales({ meses }) {
+  const et = (m, largo) => m.etiqueta || mesTexto(m.mes, largo);
   if (!meses.length) return <Vacio />;
   const max = Math.max(1, ...meses.map((m) => n(m.ventas)));
   return (
@@ -711,7 +712,7 @@ function BarrasMensuales({ meses }) {
               <div
                 key={m.mes}
                 className="flex h-full flex-1 flex-col justify-end"
-                title={`${mesTexto(m.mes, true)}\nVentas: ${formatearPrecio(m.ventas)}\nUtilidad: ${utilidadTexto(m.utilidad)}\n${conteoTexto(m)}${m.fuente === "notas" ? " (de las notas)" : ""}${crec === null ? "" : `\nCrecimiento: ${crec.toFixed(1)}%`}`}
+                title={`${et(m, true)}\nVentas: ${formatearPrecio(m.ventas)}\nUtilidad: ${utilidadTexto(m.utilidad)}\n${conteoTexto(m)}${m.fuente === "notas" ? " (de las notas)" : ""}${crec === null ? "" : `\nCrecimiento: ${crec.toFixed(1)}%`}`}
               >
                 <span className={`mb-1 h-4 text-center text-[10px] font-semibold ${crec === null ? "" : crec >= 0 ? "text-green-700" : "text-red-700"}`}>
                   {crec === null ? "" : `${crec >= 0 ? "+" : ""}${crec.toFixed(0)}%`}
@@ -728,7 +729,7 @@ function BarrasMensuales({ meses }) {
           })}
         </div>
         <div className="mt-1 flex gap-2 text-[10px] text-marino/50" style={{ minWidth: Math.max(300, meses.length * 48) }}>
-          {meses.map((m) => <span key={m.mes} className="flex-1 text-center">{mesTexto(m.mes)}</span>)}
+          {meses.map((m) => <span key={m.mes} className="flex-1 text-center">{et(m)}</span>)}
         </div>
       </div>
       <Leyenda items={[{ texto: "Ventas", color: C_VENTAS }, { texto: "Utilidad", color: C_UTILIDAD }]} />
@@ -747,7 +748,7 @@ function BarrasMensuales({ meses }) {
               const crec = i > 0 ? pct(m.ventas, meses[i - 1].ventas) : null;
               return (
                 <tr key={m.mes} className="border-t border-marino/5">
-                  <td className="py-1 capitalize">{mesTexto(m.mes, true)}</td>
+                  <td className="py-1 capitalize">{et(m, true)}</td>
                   <td className="text-right">{formatearPrecio(m.ventas)}</td>
                   <td className="text-right">{sinDato(m.prendas) ? "—" : m.prendas}</td>
                   <td className="text-right">{utilidadTexto(m.utilidad)}</td>
@@ -909,80 +910,6 @@ function PrendasMensual({ filas }) {
         </tbody>
       </table>
     </div>
-  );
-}
-
-function ComprasMensuales({ compras }) {
-  if (!compras.length) return <Vacio texto="No hay compras registradas en este periodo." />;
-  const max = Math.max(1, ...compras.map((c) => n(c.total)));
-  return (
-    <ul className="space-y-2">
-      {compras.map((c) => (
-        <li key={c.mes} className="flex items-center gap-3 text-xs" title={`${mesTexto(c.mes, true)}: ${formatearPrecio(c.total)}`}>
-          <span className="w-12 shrink-0 text-marino/60">{mesTexto(c.mes)}</span>
-          <div className="h-2 flex-1 rounded-full bg-marino/5">
-            <div className="h-2 rounded-full" style={{ width: `${(n(c.total) / max) * 100}%`, background: PALETA[2] }} />
-          </div>
-          <span className="w-20 shrink-0 text-right font-semibold">{formatearPrecio(c.total)}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function GananciasVendedor({ ganancias, mensual, aporte }) {
-  if (!ganancias.length) return <Vacio />;
-  const meses = [...new Set(mensual.map((m) => m.mes))].sort().reverse();
-  const nombres = ganancias.map((g) => g.nombre);
-  const valor = (mes, nombre) => mensual.find((m) => m.mes === mes && m.nombre === nombre);
-  return (
-    <>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {ganancias.map((g) => (
-          <div key={g.nombre} className="rounded-xl bg-hueso p-4">
-            <p className="text-xs font-semibold">{NOMBRES[g.nombre] || g.nombre}</p>
-            <p className="mt-1 font-serif text-3xl">{formatearPrecio(g.ganancia)}</p>
-
-            <div className="mt-3 space-y-0.5 text-xs">
-              <div className="flex justify-between"><span>Ventas ({g.n})</span><span>{formatearPrecio(g.ventas)}</span></div>
-              <div className="flex justify-between"><span>− Costo de las prendas</span><span>{formatearPrecio(g.costo)}</span></div>
-              <div className="flex justify-between"><span>− Aporte a Brunel ({g.prendas} prendas)</span><span>{formatearPrecio(g.aporte)}</span></div>
-            </div>
-            {g.sin_costo > 0 && <p className="mt-2 text-[11px] text-red-700">{g.sin_costo} ventas sin costo no se incluyen en la ganancia.</p>}
-          </div>
-        ))}
-      </div>
-      {meses.length > 1 && (
-        <div className="-mx-5 mt-4 overflow-x-auto px-5">
-          <table className="w-full min-w-[320px] text-sm">
-            <thead className="text-xs text-marino/50">
-              <tr>
-                <th className="py-1 text-left font-normal">Mes</th>
-                {nombres.map((n) => <th key={n} className="text-right font-normal">{NOMBRES[n] || n}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {meses.map((m) => (
-                <tr key={m} className="border-t border-marino/5">
-                  <td className="py-1.5 capitalize">{mesTexto(m, true)}</td>
-                  {nombres.map((n) => {
-                    const v = valor(m, n);
-                    return (
-                      <td key={n} className="text-right">
-                        {v ? <><strong>{formatearPrecio(v.ganancia)}</strong><span className="block text-[10px] text-marino/50">{v.prendas} prendas</span></> : "—"}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p className="mt-3 text-[11px] text-marino/50">
-        Ganancia = venta (sin envío) − costo de las prendas − aporte a Brunel ({formatearPrecio(aporte)} por prenda; chaquetas y sacos de lana $10).
-      </p>
-    </>
   );
 }
 
