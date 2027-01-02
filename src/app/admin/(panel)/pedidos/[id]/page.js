@@ -6,6 +6,7 @@ import Link from "next/link";
 import { obtenerClienteNavegador } from "@/lib/supabase/cliente";
 import { ESTADOS_PEDIDO } from "@/config/envios";
 import { enlaceWhatsApp, formatearPrecio } from "@/lib/utilidades";
+import EditarVenta from "./EditarVenta";
 
 export default function DetallePedido() {
   const { id } = useParams();
@@ -90,6 +91,12 @@ export default function DetallePedido() {
             <span className="rounded-full bg-marino/10 px-2.5 py-0.5">{pedido.canal === "tienda" ? "Venta en tienda" : "Venta web"}</span>
             {pedido.vendedor_nombre && <span className="rounded-full bg-ocre/15 px-2.5 py-0.5">Vendedor: {pedido.vendedor_nombre}</span>}
             {pedido.metodo_pago && <span className="rounded-full bg-marino/10 px-2.5 py-0.5 capitalize">{pedido.metodo_pago}</span>}
+            {pedido.comision_para && (
+              <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-green-800">
+                Comisión {Number(pedido.comision_pct)}% para {pedido.comision_para}
+                {pedido.comision_monto !== null && ` · ${formatearPrecio(pedido.comision_monto)}`}
+              </span>
+            )}
             {pedido.canal === "tienda" && pedido.envio_nombre && pedido.envio_nombre !== "Venta en tienda" && (
               <span className="rounded-full bg-marino/10 px-2.5 py-0.5">{pedido.envio_nombre}</span>
             )}
@@ -131,6 +138,8 @@ export default function DetallePedido() {
               <div className="flex justify-between text-base font-semibold"><span>Total</span><span>{formatearPrecio(pedido.total)}</span></div>
             </div>
           </section>
+
+          <EditarVenta pedido={pedido} items={items} onCambio={cargar} />
 
           <section className="rounded-xl bg-white p-5 text-sm">
             <h2 className="etiqueta mb-3">Cliente y entrega</h2>
