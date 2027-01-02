@@ -80,6 +80,12 @@ function rangoAnterior(preset, rango) {
   return correr(rango, { dias });
 }
 
+const VISTAS = [
+  { clave: "", texto: "Negocio" },
+  { clave: "Mateo", texto: "Mateo" },
+  { clave: "Santiago", texto: "Santiago" },
+];
+
 const PRESETS = [
   { clave: "hoy", texto: "Hoy" },
   { clave: "semana", texto: "Semana" },
@@ -93,6 +99,7 @@ const PRESETS = [
 export default function Balance() {
   // Por defecto, solo el mes en curso: todo el dashboard muestra únicamente el período elegido
   const [preset, setPreset] = useState("mes");
+  const [vendedor, setVendedor] = useState("");
   const [rango, setRango] = useState(() => rangoPreset("mes"));
   const [datos, setDatos] = useState(null);
   const [comparar, setComparar] = useState(null);
@@ -104,14 +111,15 @@ export default function Balance() {
     let vigente = true;
     setCargando(true);
     const supabase = obtenerClienteNavegador();
-    const pedir = (x) => supabase.rpc("balance_datos", { p_desde: x.desde, p_hasta: x.hasta });
+    const filtro = vendedor || null;
+    const pedir = (x) => supabase.rpc("balance_datos", { p_desde: x.desde, p_hasta: x.hasta, p_vendedor: filtro });
     const anterior = rangoAnterior(preset, rango);
     const anioAntes = rango.desde && rango.hasta ? correr(rango, { anios: 1 }) : null;
     Promise.all([
       pedir(rango),
       anterior ? pedir(anterior) : null,
       anioAntes && preset !== "anio" ? pedir(anioAntes) : null,
-      supabase.rpc("rentabilidad_categorias", { p_desde: rango.desde, p_hasta: rango.hasta }),
+      supabase.rpc("rentabilidad_categorias", { p_desde: rango.desde, p_hasta: rango.hasta, p_vendedor: filtro }),
     ]).then(([principal, previo, haceUnAnio, rent]) => {
       setCategoriasRent(rent?.data || []);
       if (!vigente) return;
@@ -129,7 +137,7 @@ export default function Balance() {
     return () => {
       vigente = false;
     };
-  }, [rango, preset]);
+  }, [rango, preset, vendedor]);
 
   function elegirPreset(clave) {
     setPreset(clave);
@@ -152,11 +160,15 @@ export default function Balance() {
   const ventasPeriodo = n(r.ventas) + ventasNotas;
   const prendasPeriodo = n(datos.empresa?.prendas) + prendasNotas;
   const conNotas = notas.length > 0;
+  const esNegocio = !vendedor;
+  const gananciaVendedor = (datos.ganancias || []).reduce((s, g) => s + n(g.ganancia), 0);
 
   return (
     <div className={`space-y-6 transition-opacity ${cargando ? "opacity-60" : ""}`}>
       <div>
-        <h1 className="font-serif text-3xl">Balance · {nombrePeriodo}</h1>
+        <h1 className="font-serif text-3xl">
+          {esNegocio ? "Balance" : vendedor} · {nombrePeriodo}
+        </h1>
         <p className="text-sm text-marino/60">
           {fechaTexto(datos.desde)} – {fechaTexto(datos.hasta)}
         </p>
@@ -164,6 +176,18 @@ export default function Balance() {
 
       {/* Filtro de fechas */}
       <div className="sticky top-[6.5rem] z-10 -mx-4 space-y-2 bg-hueso/95 px-4 py-2 backdrop-blur">
+        <div className="flex gap-1 rounded-full bg-white p-1 text-sm">
+          {VISTAS.map((v) => (
+            <button
+              key={v.clave || "negocio"}
+              type="button"
+              onClick={() => setVendedor(v.clave)}
+              className={`flex-1 rounded-full px-3 py-1.5 font-medium ${vendedor === v.clave ? "bg-ocre text-marino" : "text-marino/70"}`}
+            >
+              {v.texto}
+            </button>
+          ))}
+        </div>
         <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4">
           {PRESETS.map((p) => (
             <button
@@ -210,7 +234,7 @@ export default function Balance() {
       </div>
 
       {/* Resultado de Brunel: lo vendido frente a lo invertido en mercadería en el período */}
-      {(() => {
+      {esNegocio && (() => {
         const resultado = n(r.ventas) - n(datos.gastos.compras_mercaderia);
         const positivo = resultado >= 0;
         return (
@@ -233,7 +257,7 @@ export default function Balance() {
       })()}
 
       {/* Indicadores del período + inventario de hoy */}
-      <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
+      <div className={`grid gap-3 ${esNegocio ? "lg:grid-cols-[2fr_1fr]" : ""}`}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Indicador
             titulo="Ventas"
@@ -248,13 +272,17 @@ export default function Balance() {
           />
           <Indicador titulo="Ticket promedio" valor={formatearPrecio(r.ticket)} detalle={conNotas ? "Desde 2026" : null} />
           <Indicador titulo="Prendas vendidas" valor={prendasPeriodo.toLocaleString("es-EC")} />
-          <Indicador
-            titulo="Compras de mercadería"
-            valor={formatearPrecio(datos.gastos.compras_mercaderia)}
-            detalle={conNotas ? "Desde 2026 (antes no hay registro)" : null}
-          />
+          {esNegocio ? (
+            <Indicador
+              titulo="Compras de mercadería"
+              valor={formatearPrecio(datos.gastos.compras_mercaderia)}
+              detalle={conNotas ? "Desde 2026 (antes no hay registro)" : null}
+            />
+          ) : (
+            <Indicador titulo={`Ganancia de ${vendedor}`} valor={formatearPrecio(gananciaVendedor)} detalle="Después de costo y aporte a Brunel" />
+          )}
         </div>
-        {datos.inventario && (
+        {esNegocio && datos.inventario && (
           <InventarioHoy inventario={datos.inventario} reponer={datos.reponer_pronto || []} />
         )}
       </div>
@@ -286,17 +314,21 @@ export default function Balance() {
             ) : (
               <div className="rounded-xl bg-hueso p-3 text-xs text-marino/60">
                 <p className="font-semibold text-marino">vs. hace un año</p>
-                <p className="mt-1">No hay ventas registradas en esas fechas del año pasado.</p>
+                <p className="mt-1">
+                  {esNegocio
+                    ? "No hay ventas registradas en esas fechas del año pasado."
+                    : "Antes de 2026 no hay ventas separadas por vendedor."}
+                </p>
               </div>
             )}
           </div>
         </Tarjeta>
       )}
 
-      {/* Rentabilidad por categoría */}
-      {categoriasRent.length > 0 && (
-        <Tarjeta titulo="Rentabilidad por categoría">
-          <RentabilidadCategorias filas={categoriasRent} />
+      {/* Ventas por categoría */}
+      {categoriasRent.some((c) => n(c.ventas) > 0) && (
+        <Tarjeta titulo="Ventas por categoría">
+          <VentasCategorias filas={categoriasRent} />
         </Tarjeta>
       )}
 
@@ -308,14 +340,14 @@ export default function Balance() {
       )}
 
       {/* Ganancia de cada uno */}
-      {datos.ganancias && (
+      {esNegocio && datos.ganancias && (
         <Tarjeta titulo="Ganancia por vendedor">
           <GananciasVendedor ganancias={datos.ganancias} mensual={datos.ganancias_mensual} aporte={datos.aporte_por_prenda} />
         </Tarjeta>
       )}
 
       {/* Empresa */}
-      {datos.empresa && (
+      {esNegocio && datos.empresa && (
         <Tarjeta titulo="Brunel">
           <Empresa
             empresa={datos.empresa}
@@ -385,6 +417,7 @@ export default function Balance() {
         </Tarjeta>
       )}
 
+      {esNegocio && (
       <div>
         <Tarjeta titulo="Compras de mercadería">
           <ComprasMensuales compras={datos.gastos.compras_mensual} />
@@ -400,6 +433,7 @@ export default function Balance() {
           )}
         </Tarjeta>
       </div>
+      )}
     </div>
   );
 }
@@ -462,54 +496,37 @@ function InventarioHoy({ inventario, reponer }) {
   );
 }
 
-// Rentabilidad por categoría: costo de lo vendido frente a lo que generó
-function RentabilidadCategorias({ filas }) {
-  const max = Math.max(1, ...filas.map((f) => n(f.ventas)));
-  const total = filas.reduce(
-    (t, f) => ({
-      unidades: t.unidades + n(f.unidades),
-      ventas: t.ventas + n(f.ventas),
-      costo: t.costo + n(f.costo),
-      utilidad: t.utilidad + n(f.utilidad),
-      inventario: t.inventario + n(f.inventario_costo),
-    }),
-    { unidades: 0, ventas: 0, costo: 0, utilidad: 0, inventario: 0 }
-  );
-  const retorno = (u, c) => (n(c) > 0 ? `${((n(u) / n(c)) * 100).toFixed(0)}%` : "—");
+// Ventas por categoría: qué se vende más y qué parte de las ventas representa
+function VentasCategorias({ filas }) {
+  const lista = filas.filter((f) => n(f.ventas) > 0).sort((x, y) => n(y.ventas) - n(x.ventas));
+  const total = lista.reduce((t, f) => t + n(f.ventas), 0);
+  const unidades = lista.reduce((t, f) => t + n(f.unidades), 0);
+  const max = Math.max(1, ...lista.map((f) => n(f.ventas)));
   return (
     <>
       <div className="space-y-3">
-        {filas.map((f) => (
-          <div key={f.categoria}>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-              <span className="font-semibold">{f.categoria}</span>
-              <span>
-                <strong>{formatearPrecio(f.ventas)}</strong>
-                <span className="ml-2 text-xs text-marino/60">{n(f.unidades)} prendas</span>
-              </span>
+        {lista.map((f) => {
+          const share = total > 0 ? (n(f.ventas) / total) * 100 : 0;
+          return (
+            <div key={f.categoria}>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+                <span className="font-semibold">{f.categoria}</span>
+                <span>
+                  <strong>{share.toFixed(1)}%</strong>
+                  <span className="ml-2 text-xs text-marino/60">
+                    {formatearPrecio(f.ventas)} · {n(f.unidades)} {n(f.unidades) === 1 ? "prenda" : "prendas"}
+                  </span>
+                </span>
+              </div>
+              <div className="mt-1 h-3 overflow-hidden rounded-full bg-hueso">
+                <div className="h-full rounded-full" style={{ width: `${(n(f.ventas) / max) * 100}%`, background: C_VENTAS }} />
+              </div>
             </div>
-            <div className="mt-1 flex h-2.5 overflow-hidden rounded-full bg-hueso">
-              <div style={{ width: `${(n(f.costo) / max) * 100}%`, background: C_VENTAS, opacity: 0.45 }} title="Costo" />
-              <div style={{ width: `${(Math.max(0, n(f.utilidad)) / max) * 100}%`, background: C_UTILIDAD }} title="Utilidad" />
-            </div>
-            <p className="mt-1 text-[11px] text-marino/70">
-              Costo {formatearPrecio(f.costo)} · Utilidad {utilidadTexto(f.utilidad)} · Margen{" "}
-              {margen(f.utilidad, f.ventas_con_costo) === null ? "—" : `${margen(f.utilidad, f.ventas_con_costo).toFixed(0)}%`} · Retorno{" "}
-              {retorno(f.utilidad, f.costo)}
-              {n(f.inventario_costo) > 0 && ` · Inventario ${formatearPrecio(f.inventario_costo)} (${n(f.inventario_prendas)} prendas)`}
-            </p>
-          </div>
-        ))}
+          );
+        })}
       </div>
-      <Leyenda items={[{ texto: "Costo", color: C_VENTAS }, { texto: "Utilidad", color: C_UTILIDAD }]} />
-      <div className="mt-3 grid grid-cols-2 gap-2 border-t border-marino/10 pt-3 text-xs sm:grid-cols-4">
-        <p>Ventas: <strong>{formatearPrecio(total.ventas)}</strong></p>
-        <p>Costo: <strong>{formatearPrecio(total.costo)}</strong></p>
-        <p>Utilidad: <strong>{formatearPrecio(total.utilidad)}</strong></p>
-        <p>Retorno: <strong>{retorno(total.utilidad, total.costo)}</strong></p>
-      </div>
-      <p className="mt-2 text-[11px] text-marino/50">
-        Retorno = utilidad ÷ costo de lo vendido. En ventas antiguas con varias prendas, el valor se reparte según el precio de cada una.
+      <p className="mt-3 border-t border-marino/10 pt-3 text-xs">
+        Total: <strong>{formatearPrecio(total)}</strong> · {unidades} prendas. El % es la parte de las ventas del período.
       </p>
     </>
   );
