@@ -8,7 +8,7 @@ const n = (v) => Number(v) || 0;
 const hoyIso = () => new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
 const fechaTexto = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric" });
 
-// Caja y deudas: cuánta plata hay para reinvertir y cuánto se debe en préstamos
+// Caja y deudas: cuánta plata hay para reposición de inventario y cuánto se debe en préstamos
 export default function Finanzas() {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
@@ -31,6 +31,13 @@ export default function Finanzas() {
   if (!datos) return <p className="text-sm text-marino/60">{error || "Cargando..."}</p>;
 
   const caja = n(datos.caja);
+  // Deudas pagadas por completo antes de este mes no se arrastran
+  const inicioMes = hoyIso().slice(0, 8) + "01";
+  const prestamosVisibles = (datos.prestamos || []).filter((p) => {
+    if (n(p.pendiente) > 0) return true;
+    const ultimo = (p.pagos || []).reduce((m, pg) => (pg.fecha > m ? pg.fecha : m), p.fecha);
+    return ultimo >= inicioMes;
+  });
   const inventario = n(datos.inventario?.a_costo);
 
   return (
@@ -40,7 +47,7 @@ export default function Finanzas() {
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className={`rounded-2xl p-4 ${caja >= 0 ? "bg-green-50" : "bg-red-50"}`}>
-          <p className="text-xs text-marino/60">Plata para reinvertir</p>
+          <p className="text-xs text-marino/60">Reposición de Inventario</p>
           <p className={`mt-1 font-serif text-3xl ${caja >= 0 ? "text-green-800" : "text-red-700"}`}>{formatearPrecio(caja)}</p>
         </div>
         <div className="rounded-2xl bg-white p-4">
@@ -79,9 +86,10 @@ export default function Finanzas() {
           <Fila texto="+ Costo recuperado de las ventas" valor={datos.costo_recuperado} />
           <Fila texto="+ Aportes a Brunel" valor={datos.aportes} />
           <Fila texto="− Compras de mercadería" valor={-n(datos.compras)} />
-          <Fila texto="− Plata restada a mano" valor={-n(datos.retiros)} />
+          <Fila texto="− Pagos de deudas" valor={-n(datos.pagos_deuda)} />
+          <Fila texto="− Ajustes a mano" valor={-n(datos.retiros)} />
           <div className="flex justify-between border-t border-marino/10 pt-2 font-semibold">
-            <dt>= Plata para reinvertir</dt>
+            <dt>= Reposición de Inventario</dt>
             <dd className={caja >= 0 ? "text-green-800" : "text-red-700"}>{formatearPrecio(caja)}</dd>
           </div>
         </dl>
@@ -100,7 +108,7 @@ export default function Finanzas() {
             − Restar
           </button>
         </div>
-        <p className="mt-1 text-xs text-marino/60">Para sacar plata de lo que hay para reinvertir.</p>
+        <p className="mt-1 text-xs text-marino/60">Para sacar plata de la reposición de inventario o cuadrarla con la cuenta bancaria.</p>
         {nuevoRetiro && (
           <FormRetiro
             onListo={() => {
@@ -118,7 +126,7 @@ export default function Finanzas() {
                   <span className="text-xs text-marino/50"> · {fechaTexto(g.fecha)}</span>
                 </span>
                 <span className="flex items-center gap-2">
-                  <strong>−{formatearPrecio(g.monto)}</strong>
+                  <strong>{n(g.monto) < 0 ? "+" : "−"}{formatearPrecio(Math.abs(n(g.monto)))}</strong>
                   <button
                     type="button"
                     className="text-red-700"
@@ -144,7 +152,7 @@ export default function Finanzas() {
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-serif text-xl">Préstamos</h2>
-            <p className="text-xs text-marino/60">Control de deudas. No suma ni resta de la plata para reinvertir.</p>
+            <p className="text-xs text-marino/60">Cada pago de deuda se resta de la reposición de inventario. Las deudas pagadas en meses anteriores ya no se muestran.</p>
           </div>
           <button type="button" onClick={() => setNuevoPrestamo((v) => !v)} className="btn-ocre px-4 py-2 text-xs">
             + Préstamo
@@ -158,11 +166,11 @@ export default function Finanzas() {
             }}
           />
         )}
-        {datos.prestamos.length === 0 ? (
-          <p className="mt-3 text-sm text-marino/60">No hay préstamos registrados.</p>
+        {prestamosVisibles.length === 0 ? (
+          <p className="mt-3 text-sm text-marino/60">No hay deudas pendientes este mes.</p>
         ) : (
           <ul className="mt-3 space-y-3">
-            {datos.prestamos.map((p) => (
+            {prestamosVisibles.map((p) => (
               <Prestamo key={p.id} prestamo={p} caja={caja} onCambio={cargar} />
             ))}
           </ul>
