@@ -6,6 +6,10 @@ import { obtenerClienteNavegador } from "@/lib/supabase/cliente";
 import { refrescarTienda } from "@/lib/admin";
 import { lanzarConfeti } from "@/lib/confeti";
 import { aNumero, formatearPrecio, ordenarTallas, stockTotal } from "@/lib/utilidades";
+import { CIUDADES } from "@/config/envios";
+
+const CLIENTE_VACIO = { nombre: "", telefono: "", ciudad: "", otraCiudad: "" };
+const ciudadFinal = (c) => (c.ciudad === "Otra ciudad" ? c.otraCiudad.trim() : c.ciudad);
 
 const METODOS = [
   { valor: "efectivo", texto: "Efectivo", icono: "💵" },
@@ -48,7 +52,10 @@ export default function NuevaVenta() {
   const [metodo, setMetodo] = useState("efectivo");
   const [entrega, setEntrega] = useState("personal");
   const [cobrado, setCobrado] = useState(true);
-  const [cliente, setCliente] = useState({ nombre: "", telefono: "" });
+  const [cliente, setCliente] = useState(CLIENTE_VACIO);
+  const [comision, setComision] = useState({ activa: false, pct: "20", para: "" });
+  const [equipo, setEquipo] = useState([]);
+  const [miNombre, setMiNombre] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   const [exito, setExito] = useState(null);
@@ -76,7 +83,9 @@ export default function NuevaVenta() {
       listaCats = r.data;
     }
     // Costos y aporte por prenda: solo el rol admin puede leerlos
-    const { data: rol } = await supabase.rpc("mi_rol");
+    const [{ data: rol }, { data: nombresEquipo }] = await Promise.all([supabase.rpc("mi_rol"), supabase.rpc("equipo_vendedores")]);
+    setMiNombre(rol?.nombre || "");
+    setEquipo((nombresEquipo || []).filter((x) => x !== rol?.nombre));
     if (rol?.rol === "admin") {
       setEsAdminTotal(true);
       const [{ data: cs }, { data: conf }] = await Promise.all([
@@ -162,21 +171,30 @@ export default function NuevaVenta() {
   }
 
   async function registrar() {
-    setGuardando(true);
     setError("");
+    // Cliente obligatorio: nombre, teléfono y ciudad de entrega
+    if (!cliente.nombre.trim()) return setError("Escribe el nombre del cliente.");
+    if (cliente.telefono.replace(/\D/g, "").length < 7) return setError("Escribe el teléfono del cliente.");
+    if (!ciudadFinal(cliente)) return setError("Elige la ciudad de entrega.");
+    const pct = comision.activa ? aNumero(comision.pct) : null;
+    if (comision.activa && (pct === null || pct <= 0 || pct > 100)) return setError("La comisión debe ser un porcentaje entre 1 y 100.");
+    if (comision.activa && !comision.para) return setError("Elige a quién va la comisión.");
+    setGuardando(true);
     const supabase = obtenerClienteNavegador();
     const base = {
       p_items: lineas.map((l) => ({ productoId: l.productoId, talla: l.talla, cantidad: l.cantidad, precio: l.precio })),
       p_metodo_pago: metodo,
-      p_cliente_nombre: cliente.nombre || null,
-      p_cliente_telefono: cliente.telefono || null,
+      p_cliente_nombre: cliente.nombre.trim(),
+      p_cliente_telefono: cliente.telefono.trim(),
       p_notas: null,
+      p_entrega: entrega,
+      p_cobrado: cobrado,
+      p_ciudad: ciudadFinal(cliente),
+      p_provincia: CIUDADES.find((c) => c.ciudad === cliente.ciudad)?.provincia || null,
+      p_comision_pct: pct,
+      p_comision_para: comision.activa ? comision.para : null,
     };
-    let { data, error } = await supabase.rpc("registrar_venta_tienda", { ...base, p_entrega: entrega, p_cobrado: cobrado });
-    // Si aún no se ejecutó fase5.sql, la función vieja solo sabe de ventas entregadas y cobradas
-    if (error && /p_entrega|p_cobrado|registrar_venta_tienda/.test(error.message || "") && entrega === "personal" && cobrado) {
-      ({ data, error } = await supabase.rpc("registrar_venta_tienda", base));
-    }
+    const { data, error } = await supabase.rpc("registrar_venta_tienda", base);
     setGuardando(false);
     if (error) {
       setError(error.message || "No se pudo registrar la venta.");
@@ -185,7 +203,8 @@ export default function NuevaVenta() {
     setExito({ ...data, metodo, estado: data?.estado || "entregado" });
     setCobrando(false);
     setLineas([]);
-    setCliente({ nombre: "", telefono: "" });
+    setCliente(CLIENTE_VACIO);
+    setComision((c) => ({ ...c, activa: false }));
     lanzarConfeti();
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
     cargar();
@@ -218,6 +237,10 @@ export default function NuevaVenta() {
       setCobrado={setCobrado}
       cliente={cliente}
       setCliente={setCliente}
+      comision={comision}
+      setComision={setComision}
+      equipo={equipo}
+      miNombre={miNombre}
       error={error}
       guardando={guardando}
       total={total}
@@ -366,6 +389,7 @@ export default function NuevaVenta() {
             <p className="mt-2 font-serif text-6xl">{formatearPrecio(exito.total)}</p>
             <p className="mt-3 text-sm text-hueso/70">
               Venta #{exito.numero} · {METODOS.find((m) => m.valor === exito.metodo)?.texto} · {exito.vendedor}
+              {exito.comision_para && ` · comisión ${exito.comision ? formatearPrecio(exito.comision) : ""} para ${exito.comision_para}`}
             </p>
             <p className={`mx-auto mt-3 inline-block rounded-full px-3 py-1 text-xs font-semibold ${exito.estado === "por_cobrar" ? "bg-ocre text-white" : "bg-hueso/15"}`}>
               {ESTADO_VENTA[exito.estado] || ESTADO_VENTA.entregado}
@@ -443,7 +467,9 @@ function TarjetaVenta({ producto: p, enCarrito, onElegir }) {
   );
 }
 
-function PanelCobro({ lineas, cambiarLinea, metodo, setMetodo, entrega, setEntrega, cobrado, setCobrado, cliente, setCliente, error, guardando, total, onRegistrar, reparto, esAdminTotal }) {
+function PanelCobro({ lineas, cambiarLinea, metodo, setMetodo, entrega, setEntrega, cobrado, setCobrado, cliente, setCliente, comision, setComision, equipo, miNombre, error, guardando, total, onRegistrar, reparto, esAdminTotal }) {
+  const pctComision = comision.activa ? aNumero(comision.pct) || 0 : 0;
+  const montoComision = reparto && !reparto.sinCosto ? Math.round(Math.max(reparto.ganancia, 0) * pctComision) / 100 : null;
   return (
     <div>
       <ul className="divide-y divide-marino/10">
@@ -544,6 +570,42 @@ function PanelCobro({ lineas, cambiarLinea, metodo, setMetodo, entrega, setEntre
 
       <ClienteVenta cliente={cliente} setCliente={setCliente} conHistorial={esAdminTotal} />
 
+      {/* Comisión: parte de la ganancia de quien vende para otra persona del equipo */}
+      {equipo.length > 0 && (
+        <div className="mt-4 rounded-xl bg-hueso p-3 text-sm">
+          <label className="flex items-center gap-2 font-medium">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-ocre"
+              checked={comision.activa}
+              onChange={(e) => setComision((c) => ({ ...c, activa: e.target.checked, para: c.para || equipo[0] }))}
+            />
+            Comisión para otra persona del equipo
+          </label>
+          {comision.activa && (
+            <div className="mt-3 grid grid-cols-[1fr_7rem] gap-2">
+              <select className="campo" value={comision.para} onChange={(e) => setComision((c) => ({ ...c, para: e.target.value }))}>
+                {equipo.map((x) => (
+                  <option key={x} value={x}>{x}</option>
+                ))}
+              </select>
+              <label className="flex items-center gap-1">
+                <input
+                  className="campo text-right"
+                  inputMode="decimal"
+                  value={comision.pct}
+                  onChange={(e) => setComision((c) => ({ ...c, pct: e.target.value }))}
+                />
+                %
+              </label>
+              <p className="col-span-2 text-[11px] text-marino/60">
+                Es un % de la ganancia de {miNombre || "quien vende"} (venta − costo − aporte a Brunel). Se le resta a {miNombre || "quien vende"} y se le suma a {comision.para}.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
       {error && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
       <div className="mt-5 flex items-baseline justify-between border-t border-marino/10 pt-4">
@@ -561,8 +623,14 @@ function PanelCobro({ lineas, cambiarLinea, metodo, setMetodo, entrega, setEntre
                 <span>Aporte a Brunel</span>
                 <span>{formatearPrecio(reparto.aporte)}</span>
               </div>
+              {montoComision > 0 && (
+                <div className="flex justify-between">
+                  <span>Comisión para {comision.para} ({pctComision}%)</span>
+                  <span>{formatearPrecio(montoComision)}</span>
+                </div>
+              )}
               <div className={`mt-1 flex justify-between border-t border-marino/10 pt-1 text-sm font-semibold ${reparto.ganancia < 0 ? "text-red-700" : ""}`}>
-                <span>Tu ganancia</span><span>{formatearPrecio(reparto.ganancia)}</span>
+                <span>Tu ganancia</span><span>{formatearPrecio(reparto.ganancia - (montoComision || 0))}</span>
               </div>
             </>
           )}
@@ -579,7 +647,6 @@ function PanelCobro({ lineas, cambiarLinea, metodo, setMetodo, entrega, setEntre
 function ClienteVenta({ cliente, setCliente, conHistorial }) {
   const [sugerencias, setSugerencias] = useState([]);
   const [historial, setHistorial] = useState(null);
-  const [abierto, setAbierto] = useState(Boolean(cliente.nombre));
 
   // Al terminar una venta el cliente se limpia: también su historial
   useEffect(() => {
@@ -599,7 +666,7 @@ function ClienteVenta({ cliente, setCliente, conHistorial }) {
   }, [cliente.nombre, conHistorial, historial]);
 
   async function elegir(c) {
-    setCliente({ nombre: c.nombre, telefono: c.telefono || cliente.telefono });
+    setCliente({ ...cliente, nombre: c.nombre, telefono: c.telefono || cliente.telefono });
     setSugerencias([]);
     const { data } = await obtenerClienteNavegador().rpc("historial_cliente", { p_nombre: c.nombre });
     setHistorial({ ...c, compras: data || [] });
@@ -607,11 +674,10 @@ function ClienteVenta({ cliente, setCliente, conHistorial }) {
 
   return (
     <div className="mt-4 rounded-xl bg-hueso p-3 text-sm">
-      <button type="button" onClick={() => setAbierto((v) => !v)} className="flex w-full justify-between text-marino/70">
-        <span>{cliente.nombre ? `Cliente: ${cliente.nombre}` : "Cliente (opcional)"}</span>
-        <span>{abierto ? "−" : "+"}</span>
-      </button>
-      {abierto && (
+      <p className="font-medium">
+        Cliente <span className="text-xs font-normal text-marino/60">(obligatorio)</span>
+      </p>
+      {(
         <div className="mt-3 grid gap-2">
           <div className="relative">
             <input
@@ -637,6 +703,18 @@ function ClienteVenta({ cliente, setCliente, conHistorial }) {
             )}
           </div>
           <input className="campo" placeholder="Teléfono" inputMode="tel" value={cliente.telefono} onChange={(e) => setCliente({ ...cliente, telefono: e.target.value })} />
+          <select className="campo" value={cliente.ciudad} onChange={(e) => setCliente({ ...cliente, ciudad: e.target.value })}>
+            <option value="">Ciudad de entrega</option>
+            {CIUDADES.map((c) => (
+              <option key={c.ciudad} value={c.ciudad}>
+                {c.ciudad}
+                {c.provincia && c.ciudad !== c.provincia ? ` (${c.provincia})` : ""}
+              </option>
+            ))}
+          </select>
+          {cliente.ciudad === "Otra ciudad" && (
+            <input className="campo" placeholder="¿Qué ciudad?" value={cliente.otraCiudad} onChange={(e) => setCliente({ ...cliente, otraCiudad: e.target.value })} />
+          )}
 
           {historial && (
             <div className="rounded-lg bg-white p-3">

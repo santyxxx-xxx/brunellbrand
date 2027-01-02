@@ -107,11 +107,6 @@ function rangoAnterior(preset, rango) {
   return correr(rango, { dias });
 }
 
-const VISTAS = [
-  { clave: "", texto: "Negocio" },
-  { clave: "Mateo", texto: "Mateo" },
-  { clave: "Santiago", texto: "Santiago" },
-];
 
 const PRESETS = [
   { clave: "hoy", texto: "Hoy" },
@@ -129,6 +124,13 @@ export default function Balance() {
   // Por defecto, solo el mes en curso: todo el dashboard muestra únicamente el período elegido
   const [preset, setPreset] = useState("mes");
   const [vendedor, setVendedor] = useState("");
+  const [equipo, setEquipo] = useState(["Mateo", "Santiago"]);
+  useEffect(() => {
+    obtenerClienteNavegador()
+      .rpc("equipo_vendedores")
+      .then(({ data }) => data?.length && setEquipo(data));
+  }, []);
+  const VISTAS = [{ clave: "", texto: "Negocio" }, ...equipo.map((x) => ({ clave: x, texto: x }))];
   const [rango, setRango] = useState(() => rangoPreset("mes"));
   const [datos, setDatos] = useState(null);
   const [comparar, setComparar] = useState(null);

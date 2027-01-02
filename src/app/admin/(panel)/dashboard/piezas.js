@@ -447,6 +447,12 @@ export function VendedoresBarras({ ganancias, mensual, aporte }) {
             <div className="mt-2 space-y-0.5 text-[11px] text-marino/70">
               <div className="flex justify-between"><span>− Costo de las prendas</span><span>{formatearPrecio(g.costo)}</span></div>
               <div className="flex justify-between"><span>− Aporte a Brunel ({g.prendas} prendas)</span><span>{formatearPrecio(g.aporte)}</span></div>
+              {n(g.comision_dada) > 0 && (
+                <div className="flex justify-between"><span>− Comisiones dadas</span><span>{formatearPrecio(g.comision_dada)}</span></div>
+              )}
+              {n(g.comision_recibida) > 0 && (
+                <div className="flex justify-between text-green-800"><span>+ Comisiones recibidas</span><span>{formatearPrecio(g.comision_recibida)}</span></div>
+              )}
             </div>
             {g.sin_costo > 0 && <p className="mt-2 text-[11px] text-red-700">{g.sin_costo} ventas sin costo no se incluyen en la ganancia.</p>}
           </div>
