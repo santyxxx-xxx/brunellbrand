@@ -259,6 +259,7 @@ function DetalleProveedor({ proveedor, pagos, entregas, productos, costos, onCam
                     {fechaTexto(p.fecha)}
                     {p.medio && <span className="text-marino/50"> · {p.medio}</span>}
                     {p.controlado === false && <span className="text-marino/40"> · anterior</span>}
+                    {p.resta_caja === false && <span className="text-marino/40"> · pagado como deuda</span>}
                   </span>
                   <span className="flex items-center gap-2">
                     <strong>{formatearPrecio(p.monto)}</strong>
@@ -310,6 +311,7 @@ function FormPago({ proveedorId, onListo }) {
   const [fecha, setFecha] = useState(hoyIso());
   const [monto, setMonto] = useState("");
   const [medio, setMedio] = useState(MEDIOS[0]);
+  const [conDeuda, setConDeuda] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState("");
   async function guardar(e) {
@@ -317,7 +319,7 @@ function FormPago({ proveedorId, onListo }) {
     const valor = Number(String(monto).replace(",", "."));
     if (!Number.isFinite(valor) || valor <= 0) return setMensaje("Escribe el monto.");
     setGuardando(true);
-    const { error } = await obtenerClienteNavegador().from("proveedor_pagos").insert({ proveedor_id: proveedorId, fecha, monto: valor, medio });
+    const { error } = await obtenerClienteNavegador().from("proveedor_pagos").insert({ proveedor_id: proveedorId, fecha, monto: valor, medio, resta_caja: !conDeuda });
     setGuardando(false);
     if (error) return setMensaje(error.message);
     onListo();
@@ -332,6 +334,13 @@ function FormPago({ proveedorId, onListo }) {
         ))}
       </select>
       <button type="submit" disabled={guardando} className="btn-marino py-2 text-xs">{guardando ? "Guardando..." : "Guardar pago"}</button>
+      <label className="flex items-start gap-2 text-xs sm:col-span-4">
+        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-ocre" checked={conDeuda} onChange={(e) => setConDeuda(e.target.checked)} />
+        <span>
+          Ya se pagó como deuda en Caja y deudas
+          <span className="block text-marino/50">Márcalo para que no se reste dos veces de la Reposición de Inventario.</span>
+        </span>
+      </label>
       {mensaje && <p className="text-xs text-red-700 sm:col-span-4">{mensaje}</p>}
     </form>
   );
