@@ -31,6 +31,7 @@ const FILTROS = [
   { clave: "dormidos", texto: "Sin comprar +90 días" },
   { clave: "deuda", texto: "Por cobrar" },
   { clave: "sin_telefono", texto: "Sin teléfono" },
+  { clave: "sin_dueno", texto: "Sin dueño" },
 ];
 
 // Directorio de clientes: respaldo de contactos y lo que compró cada uno (solo admin)
@@ -60,7 +61,7 @@ export default function Clientes() {
     const palabras = normalizar(busqueda).split(/\s+/).filter(Boolean);
     if (palabras.length) {
       l = l.filter((c) => {
-        const texto = normalizar(`${c.nombre} ${c.telefono || ""} ${c.ciudad || ""} ${c.notas || ""} ${(c.favoritas || []).join(" ")}`);
+        const texto = normalizar(`${c.nombre} ${c.telefono || ""} ${c.ciudad || ""} ${c.notas || ""} ${c.dueno || ""} ${(c.favoritas || []).join(" ")}`);
         return palabras.every((w) => texto.includes(w));
       });
     }
@@ -68,6 +69,7 @@ export default function Clientes() {
     if (filtro === "dormidos") l = l.filter((c) => c.ultima && diasDesde(c.ultima) > 90);
     if (filtro === "deuda") l = l.filter((c) => n(c.por_cobrar) > 0);
     if (filtro === "sin_telefono") l = l.filter((c) => !c.telefono);
+    if (filtro === "sin_dueno") l = l.filter((c) => !c.dueno);
     if (talla) l = l.filter((c) => n(c.tallas?.[talla]) > 0);
     return l;
   }, [clientes, busqueda, filtro, talla]);
@@ -216,6 +218,9 @@ function FilaCliente({ cliente: c, abierto, onAlternar }) {
             ))}
           {n(c.por_cobrar) > 0 && <span className="rounded-full bg-orange-100 px-2 py-0.5 text-orange-800">Debe {formatearPrecio(c.por_cobrar)}</span>}
           {c.notas && <span className="rounded-full bg-ocre/15 px-2 py-0.5 text-ocre-oscuro">📝 nota</span>}
+          <span className={`rounded-full px-2 py-0.5 ${c.dueno ? "bg-marino/10" : "bg-red-50 text-red-700"}`}>
+            {c.dueno ? `Dueño: ${c.dueno}` : "Sin dueño"}
+          </span>
         </p>
       </button>
       {wa ? (
@@ -247,7 +252,14 @@ function FichaCliente({ cliente, esNuevo = false, onGuardado, onCerrar }) {
     correo: cliente.correo || "",
     ciudad: cliente.ciudad || "",
     notas: cliente.notas || "",
+    dueno: cliente.dueno || "",
   });
+  const [equipo, setEquipo] = useState([]);
+  useEffect(() => {
+    obtenerClienteNavegador()
+      .rpc("equipo_vendedores")
+      .then(({ data }) => setEquipo(data || []));
+  }, []);
   const [compras, setCompras] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState("");
@@ -272,6 +284,7 @@ function FichaCliente({ cliente, esNuevo = false, onGuardado, onCerrar }) {
       correo: datos.correo.trim() || null,
       ciudad: datos.ciudad.trim() || null,
       notas: datos.notas.trim() || null,
+      dueno: datos.dueno || null,
     };
     const supabase = obtenerClienteNavegador();
     // La clave se calcula del nombre en la base: así la ficha queda unida a sus compras
@@ -310,6 +323,15 @@ function FichaCliente({ cliente, esNuevo = false, onGuardado, onCerrar }) {
         <label className="text-xs">
           Ciudad
           <input className="campo mt-1" value={datos.ciudad} onChange={(e) => cambiar("ciudad", e.target.value)} />
+        </label>
+        <label className="text-xs">
+          Dueño del cliente
+          <select className="campo mt-1" value={datos.dueno} onChange={(e) => cambiar("dueno", e.target.value)}>
+            <option value="">Sin dueño</option>
+            {[...new Set([datos.dueno, ...equipo].filter(Boolean))].map((x) => (
+              <option key={x} value={x}>{x}</option>
+            ))}
+          </select>
         </label>
         <label className="text-xs sm:col-span-2">
           Notas (qué le gusta, qué pidió, cuándo escribirle…)

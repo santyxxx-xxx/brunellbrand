@@ -56,6 +56,18 @@ export default function NuevaVenta() {
   const [comision, setComision] = useState({ activa: false, pct: "20", para: "" });
   const [equipo, setEquipo] = useState([]);
   const [miNombre, setMiNombre] = useState("");
+  const [duenoCliente, setDuenoCliente] = useState(null); // dueño del cliente escrito (si existe)
+
+  // Cada cliente tiene un dueño: se consulta al escribir el nombre
+  useEffect(() => {
+    const nombre = cliente.nombre.trim();
+    if (nombre.length < 3) return setDuenoCliente(null);
+    const t = setTimeout(async () => {
+      const { data } = await obtenerClienteNavegador().rpc("dueno_cliente", { p_nombre: nombre });
+      setDuenoCliente(data?.dueno || null);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [cliente.nombre]);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   const [exito, setExito] = useState(null);
@@ -179,6 +191,12 @@ export default function NuevaVenta() {
     const pct = comision.activa ? aNumero(comision.pct) : null;
     if (comision.activa && (pct === null || pct <= 0 || pct > 100)) return setError("La comisión debe ser un porcentaje entre 1 y 100.");
     if (comision.activa && !comision.para) return setError("Elige a quién va la comisión.");
+    if (duenoCliente && miNombre && duenoCliente !== miNombre && !(comision.activa && comision.para === duenoCliente)) {
+      const seguir = confirm(
+        `${cliente.nombre.trim()} es cliente de ${duenoCliente}.\n\n¿Registrar igual la venta a tu nombre, sin comisión para ${duenoCliente}?`
+      );
+      if (!seguir) return;
+    }
     setGuardando(true);
     const supabase = obtenerClienteNavegador();
     const base = {
@@ -241,6 +259,7 @@ export default function NuevaVenta() {
       setComision={setComision}
       equipo={equipo}
       miNombre={miNombre}
+      duenoCliente={duenoCliente}
       error={error}
       guardando={guardando}
       total={total}
@@ -467,7 +486,7 @@ function TarjetaVenta({ producto: p, enCarrito, onElegir }) {
   );
 }
 
-function PanelCobro({ lineas, cambiarLinea, metodo, setMetodo, entrega, setEntrega, cobrado, setCobrado, cliente, setCliente, comision, setComision, equipo, miNombre, error, guardando, total, onRegistrar, reparto, esAdminTotal }) {
+function PanelCobro({ lineas, cambiarLinea, metodo, setMetodo, entrega, setEntrega, cobrado, setCobrado, cliente, setCliente, comision, setComision, equipo, miNombre, duenoCliente, error, guardando, total, onRegistrar, reparto, esAdminTotal }) {
   const pctComision = comision.activa ? aNumero(comision.pct) || 0 : 0;
   const montoComision = reparto && !reparto.sinCosto ? Math.round(Math.max(reparto.ganancia, 0) * pctComision) / 100 : null;
   return (
@@ -569,6 +588,25 @@ function PanelCobro({ lineas, cambiarLinea, metodo, setMetodo, entrega, setEntre
       </div>
 
       <ClienteVenta cliente={cliente} setCliente={setCliente} conHistorial={esAdminTotal} />
+      {duenoCliente && miNombre && (
+        duenoCliente === miNombre ? (
+          <p className="mt-2 text-[11px] text-green-800">✓ Es tu cliente.</p>
+        ) : (
+          <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+            <p className="font-semibold">⚠️ Este cliente es de {duenoCliente}.</p>
+            <p className="mt-0.5">Para no cruzar ventas, coordina con {duenoCliente} o dale su comisión.</p>
+            {equipo.includes(duenoCliente) && !(comision.activa && comision.para === duenoCliente) && (
+              <button
+                type="button"
+                onClick={() => setComision((c) => ({ ...c, activa: true, para: duenoCliente }))}
+                className="mt-2 rounded-full bg-amber-600 px-3 py-1.5 font-semibold text-white"
+              >
+                Poner comisión para {duenoCliente}
+              </button>
+            )}
+          </div>
+        )
+      )}
 
       {/* Comisión: parte de la ganancia de quien vende para otra persona del equipo */}
       {equipo.length > 0 && (
